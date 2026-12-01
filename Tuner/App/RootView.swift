@@ -2,12 +2,12 @@ import SwiftUI
 
 struct RootView: View {
     var body: some View {
-        Text("Hello, world!")
-            .padding()
+        TunerView()
     }
 }
 
 #Preview {
     RootView()
+        .environment(AppEnvironment())
 }
 
