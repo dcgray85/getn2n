@@ -3,6 +3,7 @@
 //  TunerTests
 //
 
+import Foundation
 import Testing
 @testable import Tuner
 
@@ -133,5 +134,77 @@ struct FFTPeakTests {
         withKnownIssue("Biggest-bin picks the louder 2nd harmonic until HPS is added") {
             #expect(abs(detected - lowE) <= detector.binWidth)
         }
+    }
+}
+
+// MARK: - Interpolation (step 4)
+//
+// With parabolic interpolation on log magnitudes, the detector should land
+// within about 1 cent at 16,384 samples and about 2 cents at 8,192
+// (measured in a numerical simulation of the same algorithm). The tolerances
+// below leave a little headroom for Float rounding.
+
+/// How far `detected` is from `actual`, in cents (positive = reads sharp).
+private func centsError(_ detected: Double, from actual: Double) -> Double {
+    1200 * log2(detected / actual)
+}
+
+/// Out-of-tune amounts to test, in cents: in tune, a little off, nearly a semitone off.
+private let centsOffsets: [Double] = [-49, -20, 0, 20, 49]
+
+/// Awkward frequencies that fall at different spots between FFT bins.
+private let inBetweenHz: [Double] = [80.0, 83.0, 97.3, 111.3, 150.7, 201.1, 260.0, 333.3]
+
+struct InterpolationTests {
+
+    static let toleranceCents = 1.5
+
+    @Test("Each string, in tune or out, is measured within 1.5 cents",
+          arguments: guitarStringHz, centsOffsets)
+    func strings(_ hz: Double, _ offset: Double) throws {
+        let played = hz * pow(2, offset / 1200)
+        let detector = makeDetector()
+        let samples = TestSignal.sine(frequency: played, count: Config.windowSize)
+
+        let detected = try #require(detector.detect(samples))
+
+        #expect(abs(centsError(detected, from: played)) < Self.toleranceCents)
+    }
+
+    @Test("Frequencies that fall between bins are measured within 1.5 cents",
+          arguments: inBetweenHz)
+    func betweenBins(_ hz: Double) throws {
+        let detector = makeDetector()
+        let samples = TestSignal.sine(frequency: hz, phase: 0.4, count: Config.windowSize)
+
+        let detected = try #require(detector.detect(samples))
+
+        #expect(abs(centsError(detected, from: hz)) < Self.toleranceCents)
+    }
+
+    @Test("A plucked string with harmonics is measured within 1.5 cents",
+          arguments: guitarStringHz)
+    func pluckedString(_ hz: Double) throws {
+        let detector = makeDetector()
+        let samples = TestSignal.tone(fundamental: hz,
+                                      harmonics: TestSignal.pluckedString,
+                                      count: Config.windowSize)
+
+        let detected = try #require(detector.detect(samples))
+
+        #expect(abs(centsError(detected, from: hz)) < Self.toleranceCents)
+    }
+
+    /// The trade-off in action: half the window = half the lag, about double the error.
+    @Test("A half-size window (8,192 samples, ~0.17 s) is still within 2.5 cents",
+          arguments: guitarStringHz + inBetweenHz)
+    func smallerWindow(_ hz: Double) throws {
+        let windowSize = 8_192
+        let detector = PitchDetector(sampleRate: Config.sampleRate, windowSize: windowSize)
+        let samples = TestSignal.sine(frequency: hz, phase: 0.4, count: windowSize)
+
+        let detected = try #require(detector.detect(samples))
+
+        #expect(abs(centsError(detected, from: hz)) < 2.5)
     }
 }

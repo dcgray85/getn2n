@@ -113,7 +113,8 @@ struct PitchDetector {
         
         let spectrum = maginitudeSpectrum(of: samples)
         guard let peak = peakBin(in: spectrum) else { return nil }
-        return Double(peak) * binWidth  // bucket number -> Hz
+        
+        return refinedPeak(peak, in: spectrum) * binWidth  // bucket number -> Hz
     }
     
     func isLoudEnough(_ samples: [Float]) -> Bool {
@@ -176,5 +177,44 @@ struct PitchDetector {
         let high = min(spectrum.count - 1, Int(frequencyRange.upperBound / binWidth))
         guard low <= high else { return nil }
         return (low...high).max { spectrum[$0] < spectrum[$1] }
+    }
+    
+    /// Refines a peak bin index to a fractional bin position.
+    ///
+    /// The FFT only reports energy at discrete bins, so a pitch that falls
+    /// between two bins gets quantized to ``binWidth``. This method fits a
+    /// parabola through the log of the peak bin and its two neighbors
+    /// (parabolic interpolation) and returns the position of the parabola's
+    /// vertex, which is a much closer estimate of the true peak.
+    ///
+    /// The result normally lies within `k - 0.5 ... k + 0.5`. Multiply it by
+    /// ``binWidth`` to get a frequency in Hz.
+    ///
+    /// If `k` is the first or last bin (so a neighbor is missing), or the
+    /// three points don't form a downward-curving hilltop, no refinement is
+    /// possible and `Double(k)` is returned unchanged.
+    ///
+    /// - Parameters:
+    ///   - k: The index of the peak bin, typically from ``peakBin(in:)``.
+    ///   - spectrum: Squared magnitudes per frequency bin, as returned by
+    ///     ``maginitudeSpectrum(of:)``.
+    /// - Returns: The refined peak position, in fractional bins.
+    func refinedPeak(_ k: Int, in spectrum: [Float]) -> Double {
+        // Need a neighbor on each side.
+        guard k > 0, k < spectrum.count - 1 else { return Double(k) }
+        
+        // Log of each bar's height.  The tiny constant avoids log(0) = -infinity.
+        let tiny: Float = 1e-30
+        let left   = Double(log(spectrum[k-1] + tiny))
+        let center = Double(log(spectrum[k]   + tiny))
+        let right  = Double(log(spectrum[k+1] + tiny))
+        
+        // How sharply the three points bend.  A hilltop bends downward (<0).
+        let curvature = left - 2 * center + right
+        guard curvature < 0 else { return Double(k) }
+        
+        let offset = 0.5 * (left - right) / curvature
+        
+        return Double(k) + offset
     }
 }
