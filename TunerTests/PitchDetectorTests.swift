@@ -117,11 +117,9 @@ struct FFTPeakTests {
         #expect(abs(detected - hz) <= detector.binWidth)
     }
 
-    /// Expected to FAIL for now: the 2nd harmonic is the biggest peak, so a
-    /// "pick the biggest bin" detector reads an octave high. `withKnownIssue`
-    /// records that as an expected failure. When HPS fixes it in step 5, this
-    /// test will flag that the known issue went away, and you delete the wrapper.
-    @Test("A low E with a weak fundamental reads its fundamental (fixed by HPS in step 5)")
+    /// The 2nd harmonic is the biggest peak here, so a plain "pick the biggest
+    /// bin" detector reads an octave high. This was a known issue until HPS (step 5).
+    @Test("A low E with a weak fundamental reads its fundamental, not the octave above")
     func weakFundamental() throws {
         let detector = makeDetector()
         let lowE = guitarStringHz[0]
@@ -131,9 +129,7 @@ struct FFTPeakTests {
 
         let detected = try #require(detector.detect(samples))
 
-        withKnownIssue("Biggest-bin picks the louder 2nd harmonic until HPS is added") {
-            #expect(abs(detected - lowE) <= detector.binWidth)
-        }
+        #expect(abs(detected - lowE) <= detector.binWidth)
     }
 }
 
@@ -202,6 +198,73 @@ struct InterpolationTests {
         let windowSize = 8_192
         let detector = PitchDetector(sampleRate: Config.sampleRate, windowSize: windowSize)
         let samples = TestSignal.sine(frequency: hz, phase: 0.4, count: windowSize)
+
+        let detected = try #require(detector.detect(samples))
+
+        #expect(abs(centsError(detected, from: hz)) < 2.5)
+    }
+}
+
+// MARK: - Harmonic product spectrum (step 5)
+//
+// Tolerances come from a numerical simulation of the same algorithm
+// (3 harmonics, 0.03 fundamental check): worst case ~1.15 cents at 16,384
+// samples with noise, ~2.4 cents at 8,192.
+
+struct HarmonicProductSpectrumTests {
+
+    static let toleranceCents = 1.5
+
+    @Test("A weak fundamental is found on every string, in tune or out",
+          arguments: guitarStringHz, centsOffsets)
+    func weakFundamental(_ hz: Double, _ offset: Double) throws {
+        let played = hz * pow(2, offset / 1200)
+        let detector = makeDetector()
+        let samples = TestSignal.tone(fundamental: played,
+                                      harmonics: TestSignal.weakFundamental,
+                                      count: Config.windowSize)
+
+        let detected = try #require(detector.detect(samples))
+
+        #expect(abs(centsError(detected, from: played)) < Self.toleranceCents)
+    }
+
+    /// HPS's classic mistake: on a tone with no harmonics, the bin an octave
+    /// BELOW can score higher. The fundamental check must catch that.
+    @Test("A pure tone is not mistaken for the octave below",
+          arguments: guitarStringHz + inBetweenHz)
+    func pureToneNotOctaveBelow(_ hz: Double) throws {
+        let detector = makeDetector()
+        let samples = TestSignal.sine(frequency: hz, phase: 2.0, count: Config.windowSize)
+
+        let detected = try #require(detector.detect(samples))
+
+        #expect(abs(centsError(detected, from: hz)) < Self.toleranceCents)
+    }
+
+    @Test("A weak fundamental is still found with background noise",
+          arguments: guitarStringHz)
+    func weakFundamentalWithNoise(_ hz: Double) throws {
+        let detector = makeDetector()
+        let tone = TestSignal.tone(fundamental: hz,
+                                   harmonics: TestSignal.weakFundamental,
+                                   count: Config.windowSize)
+        let noise = TestSignal.noise(amplitude: 0.03, count: Config.windowSize)
+        let samples = TestSignal.mix(tone, noise)
+
+        let detected = try #require(detector.detect(samples))
+
+        #expect(abs(centsError(detected, from: hz)) < Self.toleranceCents)
+    }
+
+    @Test("A weak fundamental is found with a half-size window within 2.5 cents",
+          arguments: guitarStringHz)
+    func weakFundamentalSmallerWindow(_ hz: Double) throws {
+        let windowSize = 8_192
+        let detector = PitchDetector(sampleRate: Config.sampleRate, windowSize: windowSize)
+        let samples = TestSignal.tone(fundamental: hz,
+                                      harmonics: TestSignal.weakFundamental,
+                                      count: windowSize)
 
         let detected = try #require(detector.detect(samples))
 

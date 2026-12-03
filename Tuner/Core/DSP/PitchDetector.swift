@@ -15,6 +15,13 @@ struct PitchDetector {
     let windowSize: Int
     let minimumRMS: Float
     
+    /// How many harmonics HPS checks (1×, 2×, 3×).
+    let harmonicCount: Int  // default is 3
+    
+    /// The bin HPS picks must have at least this fraction of the loudest bin's
+    /// energy. 0.03 ≈ 15 dB quieter, which is about 17% of the amplitude.
+    let fundamentalThreshold: Float        // default 0.03
+    
     // `frequencyRange` limits the search to where guitar notes live.
     // 60 Hz sits just below low E, which also skips the 60 Hz hum from electrical wiring,
     // and 1,500 Hz covers the high frets.
@@ -60,7 +67,9 @@ struct PitchDetector {
         sampleRate: Double,
         windowSize: Int,
         minimumRMS: Float = 0.01,
-        frequencyRange: ClosedRange<Double> = 60...1_500
+        frequencyRange: ClosedRange<Double> = 60...1_500,
+        harmonicCount: Int = 3,
+        fundamentalThreshold: Float = 0.03
     ) {
         precondition(windowSize > 0 && (windowSize & (windowSize - 1) == 0),
                      "windowSize must be a power of two for the FFT")
@@ -71,6 +80,8 @@ struct PitchDetector {
         self.windowSize = windowSize
         self.minimumRMS = minimumRMS
         self.frequencyRange = frequencyRange
+        self.harmonicCount = harmonicCount
+        self.fundamentalThreshold = fundamentalThreshold
         
         window = vDSP.window(
             ofType: Float.self,
@@ -112,8 +123,21 @@ struct PitchDetector {
         guard isLoudEnough(samples) else { return nil }
         
         let spectrum = maginitudeSpectrum(of: samples)
-        guard let peak = peakBin(in: spectrum) else { return nil }
+        guard let loudest = peakBin(in: spectrum),
+              let harmonic = harmonicPeakBin(in: spectrum) else {
+            return nil
+        }
         
+        // HPS can land one bin beside the top of the hill; step onto the top,
+        // so interpolation sees a proper hilltop.
+        let candidate = [harmonic - 1, harmonic, harmonic + 1]
+            .max { spectrum[$0] < spectrum[$1] }!
+        
+        
+        // Sanity check: a real fundamental has real energy.  A nearby empty bin
+        // means HPS made its "octave below" mistake, so trust the loudest bin.
+        let peak = spectrum[candidate] >= fundamentalThreshold * spectrum[loudest] ? candidate : loudest
+               
         return refinedPeak(peak, in: spectrum) * binWidth  // bucket number -> Hz
     }
     
@@ -173,10 +197,8 @@ struct PitchDetector {
     /// - Returns: The index of the bin with the greatest value, or `nil` if no
     ///   bin falls within ``frequencyRange``.
     func peakBin(in spectrum: [Float]) -> Int? {
-        let low = max(1, Int((frequencyRange.lowerBound / binWidth).rounded(.up)))
-        let high = min(spectrum.count - 1, Int(frequencyRange.upperBound / binWidth))
-        guard low <= high else { return nil }
-        return (low...high).max { spectrum[$0] < spectrum[$1] }
+        guard let bins = searchBins(count: spectrum.count) else { return nil }
+        return bins.max { spectrum[$0] < spectrum[$1] }
     }
     
     /// Refines a peak bin index to a fractional bin position.
@@ -216,5 +238,60 @@ struct PitchDetector {
         let offset = 0.5 * (left - right) / curvature
         
         return Double(k) + offset
+    }
+    
+    /// The range of bin indices to search: the guitar's frequency range,
+    /// clipped to the spectrum.
+    ///
+    /// Converts the bounds of ``frequencyRange`` from Hz to bin indices using
+    /// ``binWidth``. The lower bound is rounded up and the upper bound is
+    /// rounded down, so every bin in the result lies inside the frequency
+    /// range. Bin 0 (DC) is always excluded, and the upper bound is capped at
+    /// the last bin of the spectrum.
+    ///
+    /// - Parameter count: The number of bins in the spectrum being searched.
+    /// - Returns: The inclusive range of bin indices to search, or `nil` if
+    ///   the frequency range doesn't contain any bin of the spectrum.
+    func searchBins(count: Int) -> ClosedRange<Int>? {
+        let low = max(1, Int((frequencyRange.lowerBound/binWidth).rounded(.up)))
+        let high = min(count - 1, Int(frequencyRange.upperBound/binWidth))
+        return low <= high ? low...high : nil
+    }
+    
+    /// Finds the bin whose harmonics are collectively the loudest
+    /// (a harmonic product spectrum search).
+    ///
+    /// A plucked string has energy at its fundamental and at integer multiples
+    /// of it. For each candidate bin `k` within ``frequencyRange``, this scores
+    /// the product of the magnitudes at bins `k`, `2k`, ... `harmonicCount * k`.
+    /// The product is computed as a sum of logs, since
+    /// `log(a * b * c) = log a + log b + log c`. A candidate wins only if all
+    /// of its harmonics are loud, which stops a strong overtone from being
+    /// mistaken for the fundamental.
+    ///
+    /// Candidates whose highest harmonic would fall beyond the end of the
+    /// spectrum are skipped, so every harmonic is always present.
+    ///
+    /// Multiply the returned index by ``binWidth`` to get its frequency in Hz,
+    /// or pass it to ``refinedPeak(_:in:)`` for a sub-bin estimate.
+    ///
+    /// - Parameter spectrum: Squared magnitudes per frequency bin, as returned
+    ///   by ``maginitudeSpectrum(of:)``.
+    /// - Returns: The index of the bin with the highest harmonic score, or
+    ///   `nil` if no candidate bin falls within ``frequencyRange`` and has all
+    ///   of its harmonics inside the spectrum.
+    func harmonicPeakBin(in spectrum: [Float]) -> Int? {
+        guard let bins = searchBins(count: spectrum.count) else {
+            return nil
+        }
+        let logSpectrum = spectrum.map { log($0 + 1e-30) }
+        
+        func score(_ k: Int) -> Float {
+            (1...harmonicCount).reduce(0) { total, h in total + logSpectrum[k*h] }
+        }
+        
+        return bins
+            .filter { $0 * harmonicCount < spectrum.count } // every harmonic must exist
+            .max { score($0) < score($1) }
     }
 }
