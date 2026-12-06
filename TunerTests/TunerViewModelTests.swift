@@ -1,0 +1,125 @@
+//
+//  TunerViewModelTests.swift
+//  TunerTests
+//
+//  The view model's logic, tested by handing it readings directly:
+//  no audio, no microphone, no timing.
+//
+
+import Testing
+@testable import Tuner
+
+/// The view model needs an AudioSource, but these tests never start it.
+private struct UnusedAudioSource: AudioSource {
+    func start() async throws -> AudioStream { throw CancellationError() }
+    func stop() {}
+}
+
+private let a2 = Note(midiNumber: 45)
+private let e2 = Note(midiNumber: 40)
+
+/// A reading of `note`, `cents` away from in tune.
+private func reading(_ note: Note, cents: Double) -> PitchReading {
+    PitchReading(frequency: note.frequency, note: note, cents: cents)
+}
+
+/// The view model runs on the main actor, so its tests do too.
+@MainActor
+struct TunerViewModelTests {
+
+    private func makeViewModel() -> TunerViewModel {
+        // Explicit values, so the expected numbers below are easy to check.
+        TunerViewModel(source: UnusedAudioSource(),
+                       smoothing: 0.3,
+                       silenceWindows: 6,
+                       inTuneCents: 2)
+    }
+
+    @Test("Starts idle")
+    func startsIdle() {
+        #expect(makeViewModel().state == .idle)
+    }
+
+    @Test("The first reading is shown as-is")
+    func firstReading() {
+        let viewModel = makeViewModel()
+
+        viewModel.handle(reading(a2, cents: 10))
+
+        #expect(viewModel.state == .hearing(note: a2, cents: 10))
+    }
+
+    /// Smoothing moves 30% of the way toward each new value:
+    /// 10 + 0.3 × (20 − 10) = 13.
+    @Test("Later readings on the same note are smoothed")
+    func smoothing() {
+        let viewModel = makeViewModel()
+
+        viewModel.handle(reading(a2, cents: 10))
+        viewModel.handle(reading(a2, cents: 20))
+
+        guard case .hearing(let note, let cents) = viewModel.state else {
+            Issue.record("Expected .hearing, got \(viewModel.state)")
+            return
+        }
+        #expect(note == a2)
+        #expect(abs(cents - 13) < 0.0001)
+    }
+
+    @Test("A different note starts fresh instead of blending")
+    func noteChangeResetsSmoothing() {
+        let viewModel = makeViewModel()
+
+        viewModel.handle(reading(a2, cents: 10))
+        viewModel.handle(reading(e2, cents: -5))
+
+        #expect(viewModel.state == .hearing(note: e2, cents: -5))
+    }
+
+    @Test("A brief gap keeps showing the last note")
+    func briefSilence() {
+        let viewModel = makeViewModel()
+        viewModel.handle(reading(a2, cents: 10))
+
+        for _ in 0..<5 { viewModel.handle(nil) }   // 5 quiet windows, under the limit of 6
+
+        #expect(viewModel.state == .hearing(note: a2, cents: 10))
+    }
+
+    @Test("Sustained silence goes back to listening")
+    func sustainedSilence() {
+        let viewModel = makeViewModel()
+        viewModel.handle(reading(a2, cents: 10))
+
+        for _ in 0..<6 { viewModel.handle(nil) }
+
+        #expect(viewModel.state == .listening)
+    }
+
+    @Test("After silence, the next note starts fresh instead of blending")
+    func silenceResetsSmoothing() {
+        let viewModel = makeViewModel()
+        viewModel.handle(reading(a2, cents: 40))
+        for _ in 0..<6 { viewModel.handle(nil) }
+
+        viewModel.handle(reading(a2, cents: 0))
+
+        #expect(viewModel.state == .hearing(note: a2, cents: 0))
+    }
+
+    @Test("In tune within ±2 cents", arguments: [
+        (0.0, true), (1.9, true), (-1.9, true), (2.5, false), (-10.0, false),
+    ] as [(Double, Bool)])
+    func inTune(_ cents: Double, _ expected: Bool) {
+        let viewModel = makeViewModel()
+
+        viewModel.handle(reading(a2, cents: cents))
+
+        #expect(viewModel.isInTune == expected)
+    }
+
+    @Test("Not in tune when nothing is being heard")
+    func notInTuneWhenSilent() {
+        #expect(makeViewModel().isInTune == false)
+    }
+}
