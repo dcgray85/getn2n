@@ -29,20 +29,16 @@ actor PitchAnalyzer {
         )
     }
     
-    /// Feeds one chunk of audio.  Returns one entry per window that became
-    /// ready: a reading, or nil when that window was too quiet or no pitch.
+    /// Feeds one chunk of audio.  If it completes any windows, analyzes only the newest:
+    /// older ones are stale, and analyzing them all can fall behind real time.
+    /// Returns at most one entry: a reading, or nil for "heard nothing".
     func process(_ chunk: [Float]) -> [PitchReading?] {
-        window.append(chunk).map { samples in
-            guard let hz = detector.detect(samples),
-                  let nearest = Note.nearest(to: hz) else {
-                return nil
-            }
-            return PitchReading(
-                frequency: hz,
-                note: nearest.note,
-                cents: nearest.cents
-            )
-        }
+        guard let newest = window.append(chunk).last else { return [] }
+        
+        guard let hz = detector.detect(newest),
+              let nearest = Note.nearest(to: hz) else { return [nil] }
+        
+        return [PitchReading(frequency: hz, note: nearest.note, cents: nearest.cents)]
     }
     
     /// Analyzes an audio stream, producing a stream of readings that ends

@@ -65,6 +65,7 @@ final class TunerViewModel {
     
     /// Updates the state for one reading, or nil for a quiet window.
     func handle(_ reading: PitchReading?) {
+        if let reading { print(String(format: "%+.2f", reading.cents)) }
         guard let reading else {
             quietCount += 1
             if quietCount >= silenceWindows,

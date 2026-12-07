@@ -28,6 +28,10 @@ struct Note: Hashable, Sendable {
     }
     
     private static let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+    
+    init(midiNumber: Int) {
+        self.midiNumber = midiNumber
+    }
 }
 
 nonisolated

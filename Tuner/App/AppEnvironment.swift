@@ -10,4 +10,9 @@ import Foundation
 @Observable
 final class AppEnvironment {
     
+    let audioSource: any AudioSource
+    
+    init(audioSource: any AudioSource = FakeAudioSource()) {
+        self.audioSource = audioSource
+    }
 }

@@ -59,14 +59,14 @@ struct PitchAnalyzerTests {
             #expect(readings.isEmpty)
         }
 
-        // The 4th chunk brings it to 19,200 samples. That's enough for the
-        // first window (0..<16,384) AND the second, which starts one hop later
-        // and ends at 2,048 + 16,384 = 18,432. So two windows are ready at once.
+        // The 4th chunk brings it to 19,200 samples: enough for two windows
+        // (the second ends at 2,048 + 16,384 = 18,432), but only the newest
+        // is analyzed, so there's one reading.
         let readings = await analyzer.process(chunks[3])
-        #expect(readings.count == 2)
+        #expect(readings.count == 1)
     }
 
-    @Test("One second of a plucked A string gives 16 accurate A2 readings")
+    @Test("One second of a plucked A string gives one accurate A2 reading per chunk")
     func pluckedA() async throws {
         let analyzer = PitchAnalyzer(sampleRate: Config.sampleRate)
 
@@ -75,9 +75,9 @@ struct PitchAnalyzerTests {
             readings += await analyzer.process(chunk)
         }
 
-        // First window at 16,384 samples, then one every 2,048 hop:
-        // 1 + (48,000 − 16,384) / 2,048 = 16.
-        #expect(readings.count == 16)
+        // Ten 4,800-sample chunks. The first full window arrives with chunk 4,
+        // and each chunk after that gives exactly one reading: chunks 4–10 = 7.
+        #expect(readings.count == 7)
         for reading in readings {
             let reading = try #require(reading)
             #expect(reading.note == Note(midiNumber: 45))   // A2
@@ -111,8 +111,24 @@ struct PitchAnalyzerTests {
             readings += await analyzer.process(chunk)
         }
 
-        #expect(readings.count == 16)
+        #expect(readings.count == 7)                     // chunks 4–10, as above
         #expect(readings.allSatisfy { $0 == nil })
+    }
+
+    /// If analysis falls behind, a chunk can complete many windows at once.
+    /// Only the newest is worth analyzing: a tuner shows what's playing now.
+    @Test("When several windows are ready at once, only the newest is analyzed")
+    func onlyNewestWindow() async throws {
+        let analyzer = PitchAnalyzer(sampleRate: Config.sampleRate)
+
+        // One big chunk: 1 s of A2, then 0.5 s of E2. That completes 28 windows;
+        // the newest lies entirely in the E2 part.
+        let samples = pluck(110) + Array(pluck(82.4069).prefix(24_000))
+        let readings = await analyzer.process(samples)
+
+        #expect(readings.count == 1)
+        let reading = try #require(readings.first ?? nil)
+        #expect(reading.note == Note(midiNumber: 40))       // E2, not A2
     }
 
     /// Guards against the tutorial's bug of assuming 48 kHz.
@@ -150,7 +166,7 @@ struct PitchAnalyzerStreamTests {
         // Reaching this line at all proves the readings stream finished
         // when the audio stream finished.
 
-        #expect(readings.count == 16)
+        #expect(readings.count == 7)                     // one per chunk, from chunk 4 on
         for reading in readings {
             let reading = try #require(reading)
             #expect(reading.note == Note(midiNumber: 45))
