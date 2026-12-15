@@ -15,6 +15,7 @@ final class TunerViewModel {
         case idle               // not started yet
         case listening          // running, nothing heard
         case hearing(note: Note, cents: Double)  // showing a note
+        case faded(note: Note, cents: Double)    // last note heard; string is now silent
         case failed(String)     // couldn't start audio
     }
     
@@ -22,13 +23,16 @@ final class TunerViewModel {
     
     /// True when the displayed note is within `inTuneCents` of perfect.
     var isInTune: Bool {
-        guard case .hearing(_, let cents) = state else {
-            return false
+        switch state {
+        case .hearing(_, let cents), .faded(_, let cents):
+            abs(cents) <= inTuneCents
+        default:
+            false
         }
-        return abs(cents) <= inTuneCents
     }
     
     private let source: any AudioSource
+    private let tuning: Tuning?
     private let smoothing: Double
     private let silenceWindows: Int
     private let inTuneCents: Double
@@ -36,12 +40,20 @@ final class TunerViewModel {
     /// How many quiet windows in a row we've seen.
     private var quietCount = 0
     
+    /// - Parameters:
+    ///   - tuning: Strings to match readings to (guitar mode).
+    ///     Pass nil for chromatic mode (nearest note).
+    ///   - silenceWindows: Quiet readings in a row before the display fades.
+    ///     At ~10 readings a second, 20 is ~2 s: long enough to keep turning
+    ///     the peg after the string goes quiet, without dimming mid-tune.
     init(source: any AudioSource,
+         tuning: Tuning? = .standard,
          smoothing: Double = 0.3,
-         silenceWindows: Int = 6,
+         silenceWindows: Int = 20,
          inTuneCents: Double = 2
     ) {
         self.source = source
+        self.tuning = tuning
         self.smoothing = smoothing
         self.silenceWindows = silenceWindows
         self.inTuneCents = inTuneCents
@@ -55,7 +67,7 @@ final class TunerViewModel {
         do {
             let audio = try await source.start()
             state = .listening
-            for await reading in PitchAnalyzer.readings(from: audio) {
+            for await reading in PitchAnalyzer.readings(from: audio, tuning: tuning) {
                 handle(reading)
             }
         } catch {
@@ -65,12 +77,11 @@ final class TunerViewModel {
     
     /// Updates the state for one reading, or nil for a quiet window.
     func handle(_ reading: PitchReading?) {
-        if let reading { print(String(format: "%+.2f", reading.cents)) }
         guard let reading else {
             quietCount += 1
             if quietCount >= silenceWindows,
-                case .hearing = state {
-                state = .listening
+                case .hearing(let note, let cents) = state {
+                state = .faded(note: note, cents: cents)
             }
             return
         }

@@ -86,14 +86,47 @@ struct TunerViewModelTests {
         #expect(viewModel.state == .hearing(note: a2, cents: 10))
     }
 
-    @Test("Sustained silence goes back to listening")
-    func sustainedSilence() {
+    @Test("Quiet windows before any note don't change what's shown")
+    func quietBeforeFirstNote() {
+        let viewModel = makeViewModel()
+
+        for _ in 0..<10 { viewModel.handle(nil) }
+
+        #expect(viewModel.state == .idle)
+    }
+
+    @Test("Sustained silence after a note keeps that note on screen, faded")
+    func sustainedSilenceFades() {
         let viewModel = makeViewModel()
         viewModel.handle(reading(a2, cents: 10))
 
         for _ in 0..<6 { viewModel.handle(nil) }
 
-        #expect(viewModel.state == .listening)
+        #expect(viewModel.state == .faded(note: a2, cents: 10))
+    }
+
+    @Test("Long silence still shows the faded note, never 'Play a string' again")
+    func longSilenceStaysFaded() {
+        let viewModel = makeViewModel()
+        viewModel.handle(reading(a2, cents: 10))
+
+        for _ in 0..<100 { viewModel.handle(nil) }
+
+        #expect(viewModel.state == .faded(note: a2, cents: 10))
+    }
+
+    @Test("A faded note keeps its in-tune status, so the screen doesn't change")
+    func fadedKeepsInTune() {
+        let inTune = makeViewModel()
+        inTune.handle(reading(a2, cents: 0))
+        for _ in 0..<6 { inTune.handle(nil) }
+
+        let outOfTune = makeViewModel()
+        outOfTune.handle(reading(a2, cents: 20))
+        for _ in 0..<6 { outOfTune.handle(nil) }
+
+        #expect(inTune.isInTune == true)
+        #expect(outOfTune.isInTune == false)
     }
 
     @Test("After silence, the next note starts fresh instead of blending")

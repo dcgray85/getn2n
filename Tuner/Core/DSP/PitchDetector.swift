@@ -22,6 +22,12 @@ struct PitchDetector {
     /// energy. 0.03 ≈ 15 dB quieter, which is about 17% of the amplitude.
     let fundamentalThreshold: Float        // default 0.03
     
+    /// How far the pitch's bin must stand above the typical (median) bin, in energy.
+    /// Measured: noise of any loudness scores 2–10; a string as quiet as the noise
+    /// around it scores 750+. 100 (20 dB) sits between, so a quiet ringing string
+    /// counts and hiss doesn't.
+    let minimumClarity: Float              // default 100
+    
     // `frequencyRange` limits the search to where guitar notes live.
     // 60 Hz sits just below low E, which also skips the 60 Hz hum from electrical wiring,
     // and 1,500 Hz covers the high frets.
@@ -29,6 +35,9 @@ struct PitchDetector {
     let frequencyRange: ClosedRange<Double>
     
     private let window: [Float]
+    
+    /// The window's own RMS, to undo its fade in ``windowedLevel(of:)``.
+    private let windowRMS: Float
     private let dft: vDSP.DiscreteFourierTransform<Float>
     
     /// How many Hz each FFT "bucket" covers.  48,000 / 16,384 = 2.93 Hz
@@ -57,19 +66,21 @@ struct PitchDetector {
     ///   - windowSize: The number of samples analyzed per detection. Must be a
     ///     positive power of two (for example, `16_384`). Larger windows give
     ///     finer frequency resolution but require more audio per reading.
-    ///   - minimumRMS: The quiet-gate threshold. Buffers whose root-mean-square
-    ///     level is below this value are treated as silence and produce no
-    ///     pitch. Defaults to `0.01`.
+    ///   - minimumRMS: The silence floor. Buffers whose root-mean-square
+    ///     level is below this value produce no pitch. Defaults to `0.0005`
+    ///     (about -66 dBFS): low, so a decaying string is still heard. Noise
+    ///     above it is rejected by `minimumClarity` instead.
     ///   - frequencyRange: The range of frequencies, in Hz, searched for the
     ///     pitch. Defaults to `60...1_500`, which covers guitar notes while
     ///     excluding low rumble, 60 Hz mains hum, and high-frequency hiss.
     init(
         sampleRate: Double,
         windowSize: Int,
-        minimumRMS: Float = 0.01,
+        minimumRMS: Float = 0.0005,
         frequencyRange: ClosedRange<Double> = 60...1_500,
         harmonicCount: Int = 3,
-        fundamentalThreshold: Float = 0.03
+        fundamentalThreshold: Float = 0.03,
+        minimumClarity: Float = 100
     ) {
         precondition(windowSize > 0 && (windowSize & (windowSize - 1) == 0),
                      "windowSize must be a power of two for the FFT")
@@ -82,6 +93,7 @@ struct PitchDetector {
         self.frequencyRange = frequencyRange
         self.harmonicCount = harmonicCount
         self.fundamentalThreshold = fundamentalThreshold
+        self.minimumClarity = minimumClarity
         
         window = vDSP.window(
             ofType: Float.self,
@@ -89,6 +101,7 @@ struct PitchDetector {
             count: windowSize,
             isHalfWindow: false
         )
+        windowRMS = vDSP.rootMeanSquare(window)
         
         do {
             dft = try vDSP.DiscreteFourierTransform(
@@ -116,8 +129,23 @@ struct PitchDetector {
     /// - Parameter samples: Exactly ``windowSize`` mono audio samples,
     ///   typically in the range `-1...1`.
     /// - Returns: The detected frequency in Hz, or `nil` if the buffer is
-    ///   too quiet or no bin falls within ``frequencyRange``.
+    ///   too quiet, has no clear peak (``minimumClarity``, e.g. noise), or no
+    ///   bin falls within ``frequencyRange``.
     func detect(_ samples: [Float]) -> Double? {
+        detection(in: samples)?.frequency
+    }
+    
+    /// A detected pitch and how loud that pitch alone is.
+    struct Detection: Equatable {
+        /// Hz.
+        let frequency: Double
+        /// RMS of the pitch and its overtones only: other sounds in the
+        /// window (noise, the tail of an earlier note) don't count.
+        let level: Float
+    }
+    
+    /// Like ``detect(_:)``, but also reports the pitch's own loudness.
+    func detection(in samples: [Float]) -> Detection? {
         precondition(samples.count == windowSize,
                      "Expected \(windowSize) samples, got \(samples.count)")
         guard isLoudEnough(samples) else { return nil }
@@ -137,12 +165,57 @@ struct PitchDetector {
         // Sanity check: a real fundamental has real energy.  A nearby empty bin
         // means HPS made its "octave below" mistake, so trust the loudest bin.
         let peak = spectrum[candidate] >= fundamentalThreshold * spectrum[loudest] ? candidate : loudest
-               
-        return refinedPeak(peak, in: spectrum) * binWidth  // bucket number -> Hz
+        
+        // A real string is a sharp peak; noise is flat everywhere.
+        guard isClear(peak, in: spectrum) else { return nil }
+        
+        let bin = refinedPeak(peak, in: spectrum)
+        return Detection(frequency: bin * binWidth,   // bucket number -> Hz
+                         level: pitchLevel(atBin: bin, in: spectrum, samples: samples))
+    }
+    
+    /// How loud the pitch at fractional bin `bin` is, on its own.
+    ///
+    /// The spectrum's energy adds up to the window's energy, so the share
+    /// that sits at the pitch and its overtones (each ±2 bins, the width of
+    /// a Hann peak), times the window's loudness, is the pitch's loudness.
+    func pitchLevel(atBin bin: Double, in spectrum: [Float], samples: [Float]) -> Float {
+        let total = spectrum.reduce(0, +)
+        guard total > 0 else { return 0 }
+        var atPitch: Float = 0
+        for harmonic in 1...8 {
+            let centre = Int((bin * Double(harmonic)).rounded())
+            guard centre + 2 < spectrum.count else { break }
+            atPitch += spectrum[(centre - 2)...(centre + 2)].reduce(0, +)
+        }
+        return windowedLevel(of: samples) * min(1, atPitch / total).squareRoot()
     }
     
     func isLoudEnough(_ samples: [Float]) -> Bool {
-        vDSP.rootMeanSquare(samples) >= minimumRMS
+        level(of: samples) >= minimumRMS
+    }
+    
+    /// Root-mean-square loudness of `samples`.
+    func level(of samples: [Float]) -> Float {
+        vDSP.rootMeanSquare(samples)
+    }
+    
+    /// Loudness as the detector hears it: through the Hann window, which
+    /// weights the middle of the buffer and fades its edges. A steady tone
+    /// gives the same value as ``level(of:)``. Sound at the very edges (the
+    /// tail of an older note, say) barely counts, just as it barely
+    /// counts in the spectrum.
+    func windowedLevel(of samples: [Float]) -> Float {
+        vDSP.rootMeanSquare(vDSP.multiply(samples, window)) / windowRMS
+    }
+    
+    /// Whether bin `k` stands at least ``minimumClarity`` times above the median
+    /// bin in ``frequencyRange``: a pitch, not noise.
+    func isClear(_ k: Int, in spectrum: [Float]) -> Bool {
+        guard let bins = searchBins(count: spectrum.count) else { return false }
+        let sorted = bins.map { spectrum[$0] }.sorted()
+        let median = sorted[sorted.count / 2]
+        return spectrum[k] >= minimumClarity * median
     }
     
     /// Computes how much energy each frequency bin contains.

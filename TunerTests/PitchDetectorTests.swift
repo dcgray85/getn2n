@@ -33,13 +33,32 @@ struct QuietGateTests {
         #expect(detector.detect(samples) == nil)
     }
 
-    @Test("Faint background noise is not loud enough")
-    func faintNoise() {
+    // The loudness gate is now just a silence floor, low enough for a
+    // decaying string. Noise above it is turned away by the clarity check.
+    @Test("Background noise is not a pitch, however loud",
+          arguments: [0.005, 0.05, 0.5] as [Float])
+    func noiseIsNotAPitch(_ amplitude: Float) {
         let detector = makeDetector()
-        let samples = TestSignal.noise(amplitude: 0.005, count: Config.windowSize)   // RMS ≈ 0.003
+        for seed: UInt64 in 1...5 {
+            let samples = TestSignal.noise(amplitude: amplitude, seed: seed, count: Config.windowSize)
 
-        #expect(!detector.isLoudEnough(samples))
-        #expect(detector.detect(samples) == nil)
+            #expect(detector.isLoudEnough(samples))
+            #expect(detector.detect(samples) == nil)
+        }
+    }
+
+    @Test("A string ringing down near the noise floor is still found", arguments: guitarStringHz)
+    func quietString(_ hz: Double) throws {
+        let detector = makeDetector()
+        let tone = TestSignal.tone(fundamental: hz,
+                                   harmonics: TestSignal.pluckedString,
+                                   count: Config.windowSize).map { $0 * 0.003 }   // RMS ≈ 0.0012
+        let noise = TestSignal.noise(amplitude: 0.001, count: Config.windowSize)   // RMS ≈ 0.0006
+        let samples = TestSignal.mix(tone, noise)
+
+        let detected = try #require(detector.detect(samples))
+
+        #expect(abs(centsError(detected, from: hz)) < 3)
     }
 
     @Test("A plucked string is loud enough", arguments: guitarStringHz)
@@ -52,10 +71,10 @@ struct QuietGateTests {
         #expect(detector.isLoudEnough(samples))
     }
 
-    /// A sine's RMS is amplitude ÷ √2, so with the default 0.01 threshold:
-    /// amplitude 0.02 → RMS ≈ 0.0141 (open), amplitude 0.01 → RMS ≈ 0.0071 (closed).
+    /// A sine's RMS is amplitude ÷ √2, so with the default 0.0005 threshold:
+    /// amplitude 0.001 → RMS ≈ 0.0007 (open), amplitude 0.0005 → RMS ≈ 0.00035 (closed).
     @Test("The gate opens just above the threshold and stays closed just below",
-          arguments: [(0.02, true), (0.01, false)] as [(Float, Bool)])
+          arguments: [(0.001, true), (0.0005, false)] as [(Float, Bool)])
     func threshold(_ amplitude: Float, _ shouldOpen: Bool) {
         let detector = makeDetector()
         let samples = TestSignal.sine(frequency: 110, amplitude: amplitude, count: Config.windowSize)

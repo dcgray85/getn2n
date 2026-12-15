@@ -85,7 +85,7 @@ final class FakeAudioSource: AudioSource {
             time += Double(s.chunkSize) / s.sampleRate
             
             continuation.yield(chunk)
-            try? await Task.sleep(for: .microseconds(100))  // real-time pacing
+            try? await Task.sleep(for: .milliseconds(100))  // real-time pacing
         }
         continuation.finish()
     }

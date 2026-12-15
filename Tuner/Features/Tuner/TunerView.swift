@@ -29,20 +29,17 @@ struct TunerView: View {
                     .foregroundStyle(.secondary)
                 
             case .hearing(let note, let cents):
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(note.name)
-                        .font(.system(size: 120, weight: .bold, design: .rounded))
-                    Text("\(note.octave)")
-                        .font(.title)
-                        .foregroundStyle(.secondary)
-                }
-                .foregroundStyle(viewModel.isInTune ? .green : .primary)
-                
-                Text("\(cents, format: .number.precision(.fractionLength(1)).sign(strategy: .always())) cents")
-                    .font(.title3.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                
-                NeedleView(cents: cents, inTune: viewModel.isInTune)
+                NoteReadout(note: note, cents: cents, inTune: viewModel.isInTune, isFaded: false)
+
+            case .faded(let note, let cents):
+                NoteReadout(note: note, cents: cents, inTune: viewModel.isInTune, isFaded: true)
+//                .foregroundStyle(viewModel.isInTune ? .green : .primary)
+//                
+//                Text("\(cents, format: .number.precision(.fractionLength(1)).sign(strategy: .always())) cents")
+//                    .font(.title3.monospacedDigit())
+//                    .foregroundStyle(.secondary)
+//                
+//                NeedleView(cents: cents, inTune: viewModel.isInTune)
                 
             case .failed(let message):
                 ContentUnavailableView(
@@ -55,35 +52,85 @@ struct TunerView: View {
         .padding()
         .task { await viewModel.run() }
     }
+}
+
+/// A horizontal scale from -50 to +50 cents with a moving marker.
+struct NeedleView: View {
+    let cents: Double
+    let inTune: Bool
     
-    /// A horizontal scale from -50 to +50 cents with a moving marker.
-    struct NeedleView: View {
-        let cents: Double
-        let inTune: Bool
-        
-        var body: some View {
-            GeometryReader { geometry in
-                let width = geometry.size.width
-                let clamped = min(max(cents, -50), 50)
-                let x = width / 2 + width / 2 * clamped / 50
-                
-                ZStack {
-                    Capsule()
-                        .fill(.quaternary)
-                        .frame(height: 6)
-                    Rectangle()
-                        .fill(.secondary)
-                        .frame(width: 2, height: 24)
-                    Capsule()
-                        .fill(inTune ? Color.green : Color.orange)
-                        .frame(width: 6, height: 40)
-                        .position(x: x, y: geometry.size.height / 2)
-                }
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let clamped = min(max(cents, -50), 50)
+            let x = width / 2 + width / 2 * clamped / 50
+            
+            ZStack {
+                Capsule()
+                    .fill(.quaternary)
+                    .frame(height: 6)
+                Rectangle()
+                    .fill(.secondary)
+                    .frame(width: 2, height: 24)
+                Capsule()
+                    .fill(inTune ? Color.green : Color.orange)
+                    .frame(width: 6, height: 40)
+                    .position(x: x, y: geometry.size.height / 2)
             }
-            .frame(height: 40)
-            .animation(.easeOut(duration: 0.1), value: cents)
         }
+        .frame(height: 40)
+        .animation(.linear(duration: 0.15), value: cents)
     }
+}
+
+/// The big note name, cents, and needle
+struct NoteReadout: View {
+
+    let note: Note
+    let cents: Double
+    let inTune: Bool
+
+    /// The string has gone quiet: this is the last reading, not a live one.
+    /// Dimmed, with a prompt to play again, so it doesn't look stuck.
+    let isFaded: Bool
+
+    var body: some View {
+        VStack(spacing: 24) {
+            VStack(spacing: 24) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(note.name)
+                        .font(.system(size: 120, weight: .bold, design: .rounded))
+                    Text("\(note.octave)")
+                        .font(.title)
+                        .foregroundStyle(.secondary)
+                }
+                .foregroundStyle(inTune ? .green : .primary)
+
+                Text("\(cents, format: .number.precision(.fractionLength(0)).sign(strategy: .always())) cents")
+                    .font(.title3.monospacedDigit())
+                    .foregroundStyle(.secondary)
+
+                NeedleView(cents: cents, inTune: inTune)
+            }
+            .opacity(isFaded ? 0.3 : 1)
+
+            // Always laid out, only shown when faded, so nothing jumps.
+            Label("Play the string again", systemImage: "waveform.slash")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+                .opacity(isFaded ? 1 : 0)
+                .accessibilityHidden(!isFaded)
+        }
+        .animation(.easeInOut(duration: 0.3), value: isFaded)
+    }
+}
+
+#Preview("Readout: live vs. faded") {
+    VStack(spacing: 48) {
+        NoteReadout(note: Note(midiNumber: 40), cents: -12, inTune: false, isFaded: false)
+        NoteReadout(note: Note(midiNumber: 40), cents: -12, inTune: false, isFaded: true)
+    }
+    .padding()
 }
 
 #Preview("Drifting A string") {
