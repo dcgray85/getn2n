@@ -16,6 +16,12 @@ struct RootView: View {
                 TunerView(source: environment.audioSource)
             }
         }
+        // The sunburst is the same in light and dark mode, and its middle is
+        // light maple, so the content always uses dark text.  The status bar
+        // isn't changed: it sits on the dark edge and stays light.
+        .environment(\.colorScheme, .light)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { SunburstBackground() }
     }
 }
 

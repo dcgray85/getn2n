@@ -33,13 +33,6 @@ struct TunerView: View {
 
             case .faded(let note, let cents):
                 NoteReadout(note: note, cents: cents, inTune: viewModel.isInTune, isFaded: true)
-//                .foregroundStyle(viewModel.isInTune ? .green : .primary)
-//                
-//                Text("\(cents, format: .number.precision(.fractionLength(1)).sign(strategy: .always())) cents")
-//                    .font(.title3.monospacedDigit())
-//                    .foregroundStyle(.secondary)
-//                
-//                NeedleView(cents: cents, inTune: viewModel.isInTune)
                 
             case .failed(let message):
                 ContentUnavailableView(
@@ -73,7 +66,7 @@ struct NeedleView: View {
                     .fill(.secondary)
                     .frame(width: 2, height: 24)
                 Capsule()
-                    .fill(inTune ? Color.green : Color.orange)
+                    .fill(inTune ? Color.inTune : Color.outOfTune)
                     .frame(width: 6, height: 40)
                     .position(x: x, y: geometry.size.height / 2)
             }
@@ -104,7 +97,7 @@ struct NoteReadout: View {
                         .font(.title)
                         .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(inTune ? .green : .primary)
+                .foregroundStyle(inTune ? Color.inTune : Color.primary)
 
                 Text("\(cents, format: .number.precision(.fractionLength(0)).sign(strategy: .always())) cents")
                     .font(.title3.monospacedDigit())
@@ -139,4 +132,16 @@ struct NoteReadout: View {
 
 #Preview("Low E, barely moving") {
     TunerView(source: FakeAudioSource(note: Note(midiNumber: 40), driftCents: 3))
+}
+
+extension Color {
+    /// A deep green that reads on the light maple middle of the sunburst
+    /// (about 5.5:1 contrast), where the system green washes out.
+    static let inTune = Color(red: 0.0, green: 0.33, blue: 0.12)
+}
+
+extension Color {
+    /// The needle when out of tune: the dark oxblood of the sunburst's rim.
+    /// It stays visible on the maple and on the amber and red at the sides.
+    static let outOfTune = Color(red: 0.24, green: 0.04, blue: 0.03)
 }
