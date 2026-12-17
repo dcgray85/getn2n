@@ -31,8 +31,33 @@ final class TunerViewModel {
         }
     }
     
+    /// Strings to match readings to; nil is chromatic mode (nearest note).
+    /// Changing it takes effect at once, without restarting the microphone.
+    /// What's on screen belonged to the old tuning, so it's cleared.
+    var tuning: Tuning? {
+        didSet {
+            guard tuning != oldValue else { return }
+            quietCount = 0
+            if state != .idle, !isFailed { state = .listening }
+            if let analyzer {
+                // Read the tuning when the task runs, not now: if the picker
+                // changes twice quickly, the analyzer still ends on the latest.
+                Task { [weak self] in
+                    guard let self else { return }
+                    await analyzer.setTuning(self.tuning)
+                }
+            }
+        }
+    }
+
+    private var isFailed: Bool {
+        if case .failed = state { true } else { false }
+    }
+
     private let source: any AudioSource
-    private let tuning: Tuning?
+
+    /// The running analyzer, kept so a tuning change can reach it.
+    @ObservationIgnored private var analyzer: PitchAnalyzer?
     private let smoothing: Double
     private let silenceWindows: Int
     private let inTuneCents: Double
@@ -67,7 +92,10 @@ final class TunerViewModel {
         do {
             let audio = try await source.start()
             state = .listening
-            for await reading in PitchAnalyzer.readings(from: audio, tuning: tuning) {
+            let analyzer = PitchAnalyzer(sampleRate: audio.sampleRate, tuning: tuning)
+            self.analyzer = analyzer
+            defer { self.analyzer = nil }
+            for await reading in analyzer.readings(from: audio) {
                 handle(reading)
             }
         } catch {
@@ -77,6 +105,11 @@ final class TunerViewModel {
     
     /// Updates the state for one reading, or nil for a quiet window.
     func handle(_ reading: PitchReading?) {
+        // A reading analyzed just before a tuning change can still arrive
+        // after it. Its string isn't in the new tuning, so don't show it.
+        if let reading, let tuning, !tuning.strings.contains(reading.note) {
+            return
+        }
         guard let reading else {
             quietCount += 1
             if quietCount >= silenceWindows,

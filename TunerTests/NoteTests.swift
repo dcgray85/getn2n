@@ -159,4 +159,16 @@ struct NearestNoteTests {
         #expect(high.octave - low.octave == 2)
         #expect(high.midiNumber - low.midiNumber == 24)
     }
+
+    @Test("Black keys can be spelled with flats; white keys are the same either way",
+          arguments: [
+              (61, "C#", "Db"), (63, "D#", "Eb"), (66, "F#", "Gb"), (68, "G#", "Ab"), (70, "A#", "Bb"),
+              (60, "C", "C"), (64, "E", "E"), (-1, "B", "B"),
+          ] as [(Int, String, String)])
+    func flatSpelling(_ midi: Int, _ sharp: String, _ flat: String) {
+        let note = Note(midiNumber: midi)
+        #expect(note.name == sharp)
+        #expect(note.name(.sharps) == sharp)
+        #expect(note.name(.flats) == flat)
+    }
 }

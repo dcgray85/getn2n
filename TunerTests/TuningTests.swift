@@ -134,7 +134,49 @@ struct TuningTests {
 
     @Test("All built-in tunings are listed, standard first")
     func allTunings() {
-        #expect(Tuning.all.map(\.name) == ["Standard", "Drop D"])
+        #expect(Tuning.all.map(\.name) == [
+            "Standard", "Drop D", "Half Step Down", "Whole Step Down",
+            "DADGAD", "Open D", "Open G", "Open E",
+        ])
+    }
+
+    /// The name is what's saved, so two tunings with one name would be a bug.
+    @Test("Built-in tuning names are unique")
+    func uniqueNames() {
+        #expect(Set(Tuning.all.map(\.name)).count == Tuning.all.count)
+    }
+
+    @Test("Every built-in tuning has six strings, low to high",
+          arguments: Tuning.all)
+    func sixStringsAscending(_ tuning: Tuning) {
+        let midi = tuning.strings.map(\.midiNumber)
+        #expect(midi.count == 6)
+        #expect(midi == midi.sorted())
+    }
+
+    @Test("Each tuning has the expected strings", arguments: [
+        (Tuning.halfStepDown, "Eb2 Ab2 Db3 Gb3 Bb3 Eb4"),   // flats, as guitarists say it
+        (Tuning.wholeStepDown, "D2 G2 C3 F3 A3 D4"),
+        (Tuning.dadgad, "D2 A2 D3 G3 A3 D4"),
+        (Tuning.openD, "D2 A2 D3 F#3 A3 D4"),
+        (Tuning.openG, "D2 G2 D3 G3 B3 D4"),
+        (Tuning.openE, "E2 B2 E3 G#3 B3 E4"),
+    ] as [(Tuning, String)])
+    func tuningStrings(_ tuning: Tuning, _ expected: String) {
+        let names = tuning.strings.map { "\(tuning.name(of: $0))\($0.octave)" }.joined(separator: " ")
+        #expect(names == expected)
+    }
+
+    /// Open D's F# and Open E's G# are sharps, as in the keys of D and E.
+    @Test("Only half step down is spelled with flats")
+    func flatTunings() {
+        #expect(Tuning.all.filter { $0.accidentals == .flats }.map(\.name) == ["Half Step Down"])
+    }
+
+    @Test("A saved name finds its tuning; an unknown one finds nothing")
+    func named() {
+        #expect(Tuning.named("Open G") == .openG)
+        #expect(Tuning.named("Nashville") == nil)
     }
 
     @Test("No match for silence or invalid input",

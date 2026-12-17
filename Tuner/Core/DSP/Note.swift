@@ -12,9 +12,20 @@ struct Note: Hashable, Sendable {
     
     let midiNumber: Int
     
-    // "A" - from midiNumber % 12
+    /// How to spell the black keys: C# or Db.
+    enum Accidentals: Sendable {
+        case sharps, flats
+    }
+
+    // "A" - from midiNumber % 12, spelled with sharps
     var name: String {
-        Self.names[((midiNumber % 12) + 12) % 12]
+        name(.sharps)
+    }
+
+    /// The note's name, with black keys spelled as `accidentals` say: "C#" or "Db".
+    func name(_ accidentals: Accidentals) -> String {
+        let names = accidentals == .flats ? Self.flatNames : Self.names
+        return names[((midiNumber % 12) + 12) % 12]
     }
     
     // 2 - from midiNumber / 12 - 1
@@ -28,6 +39,7 @@ struct Note: Hashable, Sendable {
     }
     
     private static let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+    private static let flatNames = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
     
     init(midiNumber: Int) {
         self.midiNumber = midiNumber

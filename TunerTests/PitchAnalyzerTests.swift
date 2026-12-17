@@ -146,6 +146,29 @@ struct PitchAnalyzerTests {
         #expect(abs(last.cents - (-80)) < Config.toleranceCents)
     }
 
+    /// The picker changes the tuning while the microphone runs. A low D is
+    /// the low E string 200 cents flat in standard, and in tune in Drop D.
+    @Test("Changing the tuning mid-stream matches later readings to the new strings")
+    func tuningChange() async throws {
+        let lowD = Note(midiNumber: 38)
+        let analyzer = PitchAnalyzer(sampleRate: Config.sampleRate, tuning: .standard)
+        let chunks = chunked(pluck(lowD.frequency), size: Config.chunkSize)
+        let half = chunks.count / 2
+
+        var before: [PitchReading?] = []
+        for chunk in chunks[..<half] { before += await analyzer.process(chunk) }
+        await analyzer.setTuning(.dropD)
+        var after: [PitchReading?] = []
+        for chunk in chunks[half...] { after += await analyzer.process(chunk) }
+
+        let inStandard = try #require(before.last ?? nil)
+        let inDropD = try #require(after.last ?? nil)
+        #expect(inStandard.note == Note(midiNumber: 40))         // low E string...
+        #expect(abs(inStandard.cents - (-200)) < Config.toleranceCents)   // ...a whole step flat
+        #expect(inDropD.note == lowD)
+        #expect(abs(inDropD.cents) < Config.toleranceCents)
+    }
+
     /// Low D (73.4 Hz) is the lowest note so far, below standard low E.
     @Test("In Drop D, a plucked low D is detected accurately")
     func dropDLowString() async throws {

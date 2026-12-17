@@ -60,7 +60,7 @@ The pipeline uses `AsyncStream`s, from the microphone to the screen:
 
 ## Tunings
 
-`Tuning` (`Core/DSP/Tuning.swift`) is a name plus its strings as `Note`s, low to high, built from MIDI numbers. `Tuning.all` is the list a picker would show. Right now there is only Standard and Drop D. The view model defaults to `.standard`, and there is no tuning picker or 12-string support yet. For 12-string, keep in mind that paired octave strings are 1200 cents apart. `nearestString` will match a reading to whichever course member is closer, so the octave pair needs deliberate handling.
+`Tuning` (`Core/DSP/Tuning.swift`) is a name plus its strings as `Note`s, low to high, built from MIDI numbers. `Tuning.all` is the list the picker shows (six-string only); a tuning's `name` is its id and is what's saved (`@AppStorage("tuningName")` in `TunerView`), so names must stay unique and stable. `TunerViewModel.tuning` can change while running: the view model owns the `PitchAnalyzer` and calls `setTuning(_:)` on it, so the microphone isn't restarted, and readings of strings not in the new tuning are dropped. There is no 12-string support yet. For 12-string, keep in mind that paired octave strings are 1200 cents apart. `nearestString` will match a reading to whichever course member is closer, so the octave pair needs deliberate handling.
 
 ## Testing approach
 

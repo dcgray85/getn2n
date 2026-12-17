@@ -151,6 +151,57 @@ struct TunerViewModelTests {
         #expect(viewModel.isInTune == expected)
     }
 
+    @Test("Changing the tuning clears the old tuning's note")
+    func tuningChangeClears() {
+        let viewModel = makeViewModel()
+        viewModel.handle(reading(a2, cents: 10))
+
+        viewModel.tuning = .dropD
+
+        #expect(viewModel.state == .listening)
+    }
+
+    @Test("Choosing the same tuning again changes nothing")
+    func sameTuningKeepsNote() {
+        let viewModel = makeViewModel()
+        viewModel.handle(reading(a2, cents: 10))
+
+        viewModel.tuning = .standard
+
+        #expect(viewModel.state == .hearing(note: a2, cents: 10))
+    }
+
+    @Test("Before it starts, changing the tuning leaves it idle")
+    func tuningChangeWhileIdle() {
+        let viewModel = makeViewModel()
+
+        viewModel.tuning = .openG
+
+        #expect(viewModel.state == .idle)
+    }
+
+    /// A reading analyzed just before the switch can arrive just after it.
+    @Test("A late reading of a string the new tuning doesn't have is ignored")
+    func staleReadingIgnored() {
+        let viewModel = makeViewModel()
+        viewModel.tuning = .dropD
+
+        viewModel.handle(reading(e2, cents: -200))   // standard's low E
+
+        #expect(viewModel.state == .idle)
+    }
+
+    @Test("Chromatic mode shows any note")
+    func chromaticShowsAnyNote() {
+        let viewModel = makeViewModel()
+        viewModel.tuning = nil
+        let cSharp4 = Note(midiNumber: 61)
+
+        viewModel.handle(reading(cSharp4, cents: 3))
+
+        #expect(viewModel.state == .hearing(note: cSharp4, cents: 3))
+    }
+
     @Test("Not in tune when nothing is being heard")
     func notInTuneWhenSilent() {
         #expect(makeViewModel().isInTune == false)

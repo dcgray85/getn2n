@@ -15,7 +15,8 @@ actor PitchAnalyzer {
     private var window: SlidingWindow
 
     /// Strings to match readings to; nil means chromatic (nearest note).
-    private let tuning: Tuning?
+    /// Can change while running: see `setTuning(_:)`.
+    private var tuning: Tuning?
     
     /// How loud a window must be to start a new note. Quieter windows only
     /// continue a note already being followed, so a faint hum in the room
@@ -62,6 +63,13 @@ actor PitchAnalyzer {
         self.followGrace = followGrace
     }
     
+    /// Matches readings from now on to `tuning`'s strings (nil: chromatic).
+    /// The note being followed is kept: following is by pitch, not by string,
+    /// so a ringing string keeps its needle across the switch.
+    func setTuning(_ tuning: Tuning?) {
+        self.tuning = tuning
+    }
+
     /// Feeds one chunk of audio.  If it completes any windows, analyzes only the newest:
     /// older ones are stale, and analyzing them all can fall behind real time.
     /// Returns at most one entry: a reading, or nil for "heard nothing".
@@ -112,12 +120,20 @@ actor PitchAnalyzer {
         hopSize: Int = 2_048
     ) -> AsyncStream<PitchReading?> {
         
-        let analyzer = PitchAnalyzer(
+        PitchAnalyzer(
             sampleRate: audio.sampleRate,
             windowSize: windowSize,
             hopSize: hopSize,
             tuning: tuning
-        )
+        ).readings(from: audio)
+    }
+
+    /// Like `readings(from:tuning:...)`, but with an analyzer you keep, so you
+    /// can change its tuning while it runs. `audio` must be at the sample
+    /// rate the analyzer was made for.
+    nonisolated
+    func readings(from audio: AudioStream) -> AsyncStream<PitchReading?> {
+        let analyzer = self
         let (readings, continuation) = AsyncStream.makeStream(of: PitchReading?.self)
         
         let task = Task {
