@@ -290,3 +290,61 @@ struct HarmonicProductSpectrumTests {
         #expect(abs(centsError(detected, from: hz)) < 2.5)
     }
 }
+
+// MARK: - Peaks that aren't hilltops (crash on device)
+//
+// On an iPhone, room noise or hum can leave the chosen bin on a slope (for
+// example at the edge of the 60 Hz search, with a bigger neighbor just below
+// it). A parabola through a gently curving slope has its vertex tens of bins
+// away: the "refined" pitch was nonsense, and a vertex near bin 0 crashed
+// `pitchLevel` with a negative array index.
+
+struct NonPeakTests {
+
+    /// A spectrum of `count` bins, all 1, except the given values.
+    private func spectrum(count: Int = 64, _ values: [Int: Float]) -> [Float] {
+        var spectrum = [Float](repeating: 1, count: count)
+        for (bin, value) in values { spectrum[bin] = value }
+        return spectrum
+    }
+
+    /// Falling from left to right, curving slightly: logs 0.69, 0, -0.71.
+    /// The parabola's vertex would be ~35 bins to the left, below bin 0.
+    @Test("A bin on a downhill slope is not moved")
+    func downhillSlope() {
+        let detector = makeDetector()
+        let slope = spectrum([19: 2.0, 20: 1.0, 21: 0.49])
+
+        #expect(detector.refinedPeak(20, in: slope) == 20)
+    }
+
+    @Test("A bin on an uphill slope is not moved")
+    func uphillSlope() {
+        let detector = makeDetector()
+        let slope = spectrum([19: 0.49, 20: 1.0, 21: 2.0])
+
+        #expect(detector.refinedPeak(20, in: slope) == 20)
+    }
+
+    @Test("A true hilltop is still refined, within half a bin")
+    func hilltopStillRefined() {
+        let detector = makeDetector()
+        let hill = spectrum([19: 4, 20: 10, 21: 8])
+
+        let refined = detector.refinedPeak(20, in: hill)
+
+        #expect(refined > 20 && refined <= 20.5)    // leans toward the taller neighbor
+    }
+
+    @Test("The pitch's level near bin 0 is measured, not a crash",
+          arguments: [0.0, 0.6, 1.4, 2.0])
+    func levelNearBinZero(_ bin: Double) {
+        let detector = makeDetector()
+        let samples = TestSignal.sine(frequency: 110, count: Config.windowSize)
+        let spectrum = detector.maginitudeSpectrum(of: samples)
+
+        let level = detector.pitchLevel(atBin: bin, in: spectrum, samples: samples)
+
+        #expect(level >= 0 && level.isFinite)
+    }
+}

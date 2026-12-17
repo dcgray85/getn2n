@@ -185,6 +185,7 @@ struct PitchDetector {
         var atPitch: Float = 0
         for harmonic in 1...8 {
             let centre = Int((bin * Double(harmonic)).rounded())
+            guard centre - 2 >= 0 else { continue }      // too near bin 0 to measure
             guard centre + 2 < spectrum.count else { break }
             atPitch += spectrum[(centre - 2)...(centre + 2)].reduce(0, +)
         }
@@ -285,9 +286,12 @@ struct PitchDetector {
     /// The result normally lies within `k - 0.5 ... k + 0.5`. Multiply it by
     /// ``binWidth`` to get a frequency in Hz.
     ///
-    /// If `k` is the first or last bin (so a neighbor is missing), or the
-    /// three points don't form a downward-curving hilltop, no refinement is
-    /// possible and `Double(k)` is returned unchanged.
+    /// If `k` is the first or last bin (so a neighbor is missing), or isn't a
+    /// hilltop (at least as tall as both neighbors, and curving down), no
+    /// refinement is possible and `Double(k)` is returned unchanged. On a
+    /// slope the parabola's vertex can be tens of bins away: room noise on a
+    /// real microphone produced exactly that, and a vertex near bin 0
+    /// crashed ``pitchLevel(atBin:in:samples:)``.
     ///
     /// - Parameters:
     ///   - k: The index of the peak bin, typically from ``peakBin(in:)``.
@@ -304,13 +308,15 @@ struct PitchDetector {
         let center = Double(log(spectrum[k]   + tiny))
         let right  = Double(log(spectrum[k+1] + tiny))
         
-        // How sharply the three points bend.  A hilltop bends downward (<0).
+        // Only a hilltop can be refined: the middle at least as tall as both
+        // neighbors, bending downward (<0). Then the vertex lies within half
+        // a bin; the clamp only guards against rounding.
         let curvature = left - 2 * center + right
-        guard curvature < 0 else { return Double(k) }
+        guard center >= left, center >= right, curvature < 0 else { return Double(k) }
         
         let offset = 0.5 * (left - right) / curvature
         
-        return Double(k) + offset
+        return Double(k) + min(0.5, max(-0.5, offset))
     }
     
     /// The range of bin indices to search: the guitar's frequency range,
