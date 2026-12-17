@@ -44,32 +44,43 @@ struct TunerView: View {
         .task { await viewModel.run() }
     }
 
-    /// The middle of the screen: what's being heard, or why nothing is.
-    @ViewBuilder private var readout: some View {
-        switch viewModel.state {
-        case .idle:
-            ProgressView()
-            
-        case .listening:
-            Text("Play a string")
-                .font(.title2)
-                .foregroundStyle(.secondary)
-            
-        case .hearing(let note, let cents):
-            NoteReadout(note: note, cents: cents, inTune: viewModel.isInTune, isFaded: false,
-                        accidentals: tuning.accidentals)
-
-        case .faded(let note, let cents):
-            NoteReadout(note: note, cents: cents, inTune: viewModel.isInTune, isFaded: true,
-                        accidentals: tuning.accidentals)
-            
-        case .failed(let message):
-            ContentUnavailableView(
-                "Microphone unavailable",
-                systemImage: "mic.slash",
-                description: Text(message)
-            )
+    /// The middle of the screen: the note and dial. With no note, the dial
+    /// rests and a status line shows where the note would be.
+    private var readout: some View {
+        NoteReadout(note: heardNote,
+                    cents: heardCents,
+                    inTune: viewModel.isInTune,
+                    isFaded: isFaded,
+                    accidentals: tuning.accidentals) {
+            switch viewModel.state {
+            case .idle:
+                ProgressView()
+            case .failed(let message):
+                VStack(spacing: 8) {
+                    Label("Microphone unavailable", systemImage: "mic.slash")
+                        .font(.headline)
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            default:
+                Text("Play a string")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+            }
         }
+    }
+
+    private var heardCents: Double {
+        switch viewModel.state {
+        case .hearing(_, let cents), .faded(_, let cents): cents
+        default: 0
+        }
+    }
+
+    private var isFaded: Bool {
+        if case .faded = viewModel.state { true } else { false }
     }
 
     /// The string being heard, live or faded; nil when there isn't one.
@@ -234,39 +245,13 @@ struct CelebrationGlow: View {
     }
 }
 
-/// A horizontal scale from -50 to +50 cents with a moving marker.
-struct NeedleView: View {
-    let cents: Double
-    let inTune: Bool
-    
-    var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let clamped = min(max(cents, -50), 50)
-            let x = width / 2 + width / 2 * clamped / 50
-            
-            ZStack {
-                Capsule()
-                    .fill(.quaternary)
-                    .frame(height: 6)
-                Rectangle()
-                    .fill(.secondary)
-                    .frame(width: 2, height: 24)
-                Capsule()
-                    .fill(inTune ? Color.inTune : Color.outOfTune)
-                    .frame(width: 6, height: 40)
-                    .position(x: x, y: geometry.size.height / 2)
-            }
-        }
-        .frame(height: 40)
-        .animation(.linear(duration: 0.15), value: cents)
-    }
-}
+/// The big note name, cents, and the dial. The dial is always shown: with
+/// no note it rests at 0 and `status` takes the note's place. The note's
+/// space is kept either way, so the dial never moves.
+struct NoteReadout<Status: View>: View {
 
-/// The big note name, cents, and needle
-struct NoteReadout: View {
-
-    let note: Note
+    /// The note to show; nil when nothing is being heard.
+    let note: Note?
     let cents: Double
     let inTune: Bool
 
@@ -277,25 +262,28 @@ struct NoteReadout: View {
     /// Sharps or flats, as the current tuning spells its notes.
     var accidentals: Note.Accidentals = .sharps
 
+    /// Shown in the note's place when there's no note.
+    @ViewBuilder var status: Status
+
+    /// Lays out the note's space when there's no note to show.
+    private static var placeholder: Note { Note(midiNumber: 45) }
+
     var body: some View {
         VStack(spacing: 24) {
-            VStack(spacing: 24) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(note.name(accidentals))
-                        .font(.system(size: 120, weight: .bold, design: .rounded))
-                    Text("\(note.octave)")
-                        .font(.title)
-                        .foregroundStyle(.secondary)
+            ZStack {
+                header(note ?? Self.placeholder)
+                    .opacity(note == nil ? 0 : 1)
+                    .accessibilityHidden(note == nil)
+                if note == nil {
+                    status
                 }
-                .foregroundStyle(inTune ? Color.inTune : Color.primary)
-
-                Text("\(cents, format: .number.precision(.fractionLength(0)).sign(strategy: .always())) cents")
-                    .font(.title3.monospacedDigit())
-                    .foregroundStyle(.secondary)
-
-                NeedleView(cents: cents, inTune: inTune)
             }
             .opacity(isFaded ? 0.3 : 1)
+
+            NeedleView(cents: note == nil ? 0 : cents,
+                       inTune: note != nil && inTune,
+                       isResting: note == nil)
+                .opacity(isFaded ? 0.3 : 1)
 
             // Always laid out, only shown when faded, so nothing jumps.
             Label("Play the string again", systemImage: "waveform.slash")
@@ -306,12 +294,45 @@ struct NoteReadout: View {
         }
         .animation(.easeInOut(duration: 0.3), value: isFaded)
     }
+
+    private func header(_ note: Note) -> some View {
+        VStack(spacing: 24) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(note.name(accidentals))
+                    .font(.system(size: 120, weight: .bold, design: .rounded))
+                Text("\(note.octave)")
+                    .font(.title)
+                    .foregroundStyle(.secondary)
+            }
+            .foregroundStyle(inTune ? Color.inTune : Color.primary)
+
+            Text("\(cents, format: .number.precision(.fractionLength(0)).sign(strategy: .always())) cents")
+                .font(.title3.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+extension NoteReadout where Status == EmptyView {
+    /// A readout that always has a note, e.g. for previews.
+    init(note: Note, cents: Double, inTune: Bool, isFaded: Bool,
+         accidentals: Note.Accidentals = .sharps) {
+        self.init(note: note, cents: cents, inTune: inTune, isFaded: isFaded,
+                  accidentals: accidentals) { EmptyView() }
+    }
 }
 
 #Preview("Readout: live vs. faded") {
     VStack(spacing: 48) {
         NoteReadout(note: Note(midiNumber: 40), cents: -12, inTune: false, isFaded: false)
         NoteReadout(note: Note(midiNumber: 40), cents: -12, inTune: false, isFaded: true)
+    }
+    .padding()
+}
+
+#Preview("Readout: nothing heard") {
+    NoteReadout(note: nil, cents: 0, inTune: false, isFaded: false) {
+        Text("Play a string").font(.title2).foregroundStyle(.secondary)
     }
     .padding()
 }
