@@ -54,6 +54,7 @@ The pipeline uses `AsyncStream`s, from the microphone to the screen:
    - Smoothing: exponential blend of cents for the same note.
    - Silence hold: after `silenceWindows` quiet readings, `hearing` becomes `faded`, so the last note stays on screen.
    - `isInTune`: within `inTuneCents`.
+   - Per-string checks (`tunedStrings`, by position in the tuning): earned by holding within `inTuneCents` for `holdReadings` readings in a row, lost by staying past `outOfTuneCents` that long (judged on the smoothed cents). `allInTune` when every string has one; `celebrations` goes up once each time that becomes true and drives the view's haptic, glow and chip light-up. Checks clear on a tuning change and aren't saved. Design notes: `docs/plans/all-strings-in-tune.md`.
    `run()` runs for the lifetime of the view's `.task` and stops the source when cancelled.
 
 **App shell**: `TunerApp` builds `AppEnvironment.live()` (microphone). `AppEnvironment.preview()` uses `FakeAudioSource` and skips the permission check. `RootView` switches on microphone permission: `MicPermissionView`, `MicDeniedView`, or `TunerView`. `AppEnvironment` is injected with `.environment(...)`.

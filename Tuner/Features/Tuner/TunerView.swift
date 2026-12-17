@@ -25,14 +25,19 @@ struct TunerView: View {
             TuningPicker(selection: $tuningName)
 
             Spacer(minLength: 0)
+            AllInTuneBanner(isShown: viewModel.allInTune)
             readout
             Spacer(minLength: 0)
 
             StringRow(tuning: tuning,
                       heard: heardNote,
-                      inTune: viewModel.isInTune)
+                      inTune: viewModel.isInTune,
+                      tuned: viewModel.tunedStrings,
+                      celebrations: viewModel.celebrations)
         }
         .padding()
+        .background { CelebrationGlow(trigger: viewModel.celebrations) }
+        .sensoryFeedback(.success, trigger: viewModel.celebrations)
         .onChange(of: tuningName, initial: true) {
             viewModel.tuning = tuning
         }
@@ -103,36 +108,129 @@ struct TuningPicker: View {
     }
 }
 
-/// The tuning's strings, low to high, with the one being heard picked out.
+/// The tuning's strings, low to high: the one being heard picked out, and a
+/// check on each one that has been held in tune. When they're all done, the
+/// chips light up one after another, low to high.
 struct StringRow: View {
 
     let tuning: Tuning
     let heard: Note?
+    let inTune: Bool
+
+    /// Positions in `tuning.strings` with a check.
+    let tuned: Set<Int>
+
+    /// Goes up once per "all in tune": starts the light-up.
+    let celebrations: Int
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Chips currently raised by the light-up.
+    @State private var raised: Set<Int> = []
 
     private var strings: [Note] { tuning.strings }
-    let inTune: Bool
 
     var body: some View {
         HStack(spacing: 8) {
             // By position: a tuning can repeat a name (DADGAD has three Ds).
             ForEach(strings.indices, id: \.self) { index in
-                let note = strings[index]
-                let isHeard = note == heard
-                Text(tuning.name(of: note))
-                    .font(.headline)
-                    .frame(width: 40, height: 40)
-                    .foregroundStyle(isHeard ? .white : .primary)
-                    .background {
-                        Circle()
-                            .fill(isHeard ? (inTune ? Color.inTune : Color.outOfTune) : .clear)
-                    }
-                    .accessibilityLabel("\(tuning.name(of: note))\(note.octave)\(isHeard ? ", playing" : "")")
+                chip(index)
             }
         }
         .padding(6)
         .glassEffect()
         .animation(.easeInOut(duration: 0.2), value: heard)
         .animation(.easeInOut(duration: 0.2), value: inTune)
+        .animation(.easeInOut(duration: 0.3), value: tuned)
+        .task(id: celebrations) {
+            guard celebrations > 0, !reduceMotion else { return }
+            await lightUp()
+        }
+    }
+
+    private func chip(_ index: Int) -> some View {
+        let note = strings[index]
+        let isHeard = note == heard
+        let isTuned = tuned.contains(index)
+        let name = tuning.name(of: note)
+
+        return Text(name)
+            .font(.headline)
+            .frame(width: 40, height: 40)
+            .foregroundStyle(isHeard ? .white : isTuned ? Color.inTune : .primary)
+            .background {
+                if isHeard {
+                    Circle().fill(inTune ? Color.inTune : Color.outOfTune)
+                } else if isTuned {
+                    Circle().strokeBorder(Color.inTune, lineWidth: 2)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if isTuned {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.white, Color.inTune)
+                        .offset(x: 4, y: -4)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .scaleEffect(raised.contains(index) ? 1.25 : 1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(name)\(note.octave)\(isTuned ? ", in tune" : "")\(isHeard ? ", playing" : "")")
+    }
+
+    /// Raises each chip in turn, low to high, then lets them all settle.
+    private func lightUp() async {
+        for index in strings.indices {
+            withAnimation(.bouncy(duration: 0.3)) { _ = raised.insert(index) }
+            try? await Task.sleep(for: .milliseconds(90))
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        withAnimation(.bouncy(duration: 0.4)) { raised = [] }
+    }
+}
+
+/// "All strings in tune", above the note. Always laid out, so showing it
+/// doesn't move the note.
+struct AllInTuneBanner: View {
+
+    let isShown: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Label("All strings in tune", systemImage: "checkmark.seal.fill")
+            .font(.title3.bold())
+            .foregroundStyle(Color.inTune)
+            .opacity(isShown ? 1 : 0)
+            .scaleEffect(isShown || reduceMotion ? 1 : 0.8)
+            .animation(reduceMotion ? .easeInOut(duration: 0.3) : .bouncy, value: isShown)
+            .accessibilityHidden(!isShown)
+    }
+}
+
+/// A warm glow over the middle of the sunburst that brightens and fades
+/// once per celebration. Invisible otherwise. A fade, so it's fine with
+/// Reduce Motion.
+struct CelebrationGlow: View {
+
+    let trigger: Int
+
+    var body: some View {
+        RadialGradient(
+            colors: [Color(red: 1, green: 0.95, blue: 0.82), .clear],
+            center: .center,
+            startRadius: 0,
+            endRadius: 420
+        )
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .keyframeAnimator(initialValue: 0.0, trigger: trigger) { glow, opacity in
+            glow.opacity(opacity)
+        } keyframes: { _ in
+            CubicKeyframe(0.8, duration: 0.3)
+            CubicKeyframe(0, duration: 1.4)
+        }
     }
 }
 

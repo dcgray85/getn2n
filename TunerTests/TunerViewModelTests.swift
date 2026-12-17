@@ -207,3 +207,172 @@ struct TunerViewModelTests {
         #expect(makeViewModel().isInTune == false)
     }
 }
+
+// MARK: - Checks per string, and "all strings in tune"
+
+/// Standard tuning's strings, low to high: E2 A2 D3 G3 B3 E4.
+private let standardStrings = Tuning.standard.strings
+
+@MainActor
+struct TunedStringsTests {
+
+    /// No smoothing (each reading shown as-is), so the counts below are
+    /// readings, not blends. Earn at ±2 held for 5 readings; lose past ±5.
+    private func makeViewModel(tuning: Tuning? = .standard) -> TunerViewModel {
+        TunerViewModel(source: UnusedAudioSource(),
+                       tuning: tuning,
+                       smoothing: 1,
+                       silenceWindows: 6,
+                       inTuneCents: 2,
+                       outOfTuneCents: 5,
+                       holdReadings: 5)
+    }
+
+    /// Hands the view model `count` readings of `note` at `cents`.
+    private func play(_ viewModel: TunerViewModel, _ note: Note, cents: Double, times count: Int) {
+        for _ in 0..<count { viewModel.handle(reading(note, cents: cents)) }
+    }
+
+    /// Holds every string in tune, low to high.
+    private func tuneAll(_ viewModel: TunerViewModel) {
+        for string in standardStrings { play(viewModel, string, cents: 0, times: 5) }
+    }
+
+    @Test("Held in tune for 5 readings, a string earns its check")
+    func earnsCheck() {
+        let viewModel = makeViewModel()
+
+        play(viewModel, a2, cents: 1, times: 5)
+
+        #expect(viewModel.tunedStrings == [1])     // A is the second string
+    }
+
+    @Test("4 readings isn't long enough")
+    func fourIsNotEnough() {
+        let viewModel = makeViewModel()
+
+        play(viewModel, a2, cents: 0, times: 4)
+
+        #expect(viewModel.tunedStrings.isEmpty)
+    }
+
+    @Test("Sweeping through zero while turning the peg doesn't count")
+    func sweepDoesNotCount() {
+        let viewModel = makeViewModel()
+
+        play(viewModel, a2, cents: 0, times: 4)
+        play(viewModel, a2, cents: 3, times: 1)     // run broken
+        play(viewModel, a2, cents: 0, times: 4)
+
+        #expect(viewModel.tunedStrings.isEmpty)
+    }
+
+    @Test("Between 2 and 5 cents out, a string keeps its check")
+    func closeKeepsCheck() {
+        let viewModel = makeViewModel()
+        play(viewModel, a2, cents: 0, times: 5)
+
+        play(viewModel, a2, cents: 4, times: 20)
+        play(viewModel, a2, cents: -4.5, times: 20)
+
+        #expect(viewModel.tunedStrings == [1])
+    }
+
+    @Test("More than 5 cents out for 5 readings loses the check")
+    func losesCheck() {
+        let viewModel = makeViewModel()
+        play(viewModel, a2, cents: 0, times: 5)
+
+        play(viewModel, a2, cents: -10, times: 4)
+        #expect(viewModel.tunedStrings == [1])      // not yet: a fresh pluck's sharpness passes
+
+        play(viewModel, a2, cents: -10, times: 1)
+        #expect(viewModel.tunedStrings.isEmpty)
+    }
+
+    @Test("Silence breaks a run, and faded readings don't count")
+    func silenceBreaksRun() {
+        let viewModel = makeViewModel()
+        play(viewModel, a2, cents: 0, times: 4)
+
+        for _ in 0..<10 { viewModel.handle(nil) }   // fades the note
+        play(viewModel, a2, cents: 0, times: 1)
+
+        #expect(viewModel.tunedStrings.isEmpty)
+    }
+
+    @Test("Switching strings starts a new run")
+    func otherStringBreaksRun() {
+        let viewModel = makeViewModel()
+
+        play(viewModel, a2, cents: 0, times: 3)
+        play(viewModel, e2, cents: 0, times: 3)
+        play(viewModel, a2, cents: 0, times: 2)
+
+        #expect(viewModel.tunedStrings.isEmpty)
+    }
+
+    @Test("Every string checked: all in tune, celebrated exactly once")
+    func allInTuneCelebratesOnce() {
+        let viewModel = makeViewModel()
+
+        for string in standardStrings.dropLast() { play(viewModel, string, cents: 0, times: 5) }
+        #expect(viewModel.allInTune == false)
+        #expect(viewModel.celebrations == 0)
+
+        play(viewModel, standardStrings.last!, cents: 0, times: 5)
+        #expect(viewModel.allInTune == true)
+        #expect(viewModel.celebrations == 1)
+
+        play(viewModel, a2, cents: 0, times: 20)    // still in tune: no repeat
+        #expect(viewModel.celebrations == 1)
+    }
+
+    @Test("Losing a string and fixing it celebrates again")
+    func celebratesAgain() {
+        let viewModel = makeViewModel()
+        tuneAll(viewModel)
+
+        play(viewModel, a2, cents: 15, times: 5)
+        #expect(viewModel.allInTune == false)
+
+        play(viewModel, a2, cents: 0, times: 5)
+        #expect(viewModel.allInTune == true)
+        #expect(viewModel.celebrations == 2)
+    }
+
+    @Test("Changing the tuning clears every check")
+    func tuningChangeClearsChecks() {
+        let viewModel = makeViewModel()
+        tuneAll(viewModel)
+
+        viewModel.tuning = .dropD
+
+        #expect(viewModel.tunedStrings.isEmpty)
+        #expect(viewModel.allInTune == false)
+    }
+
+    @Test("Chromatic mode never tracks checks")
+    func chromaticHasNoChecks() {
+        let viewModel = makeViewModel(tuning: nil)
+
+        play(viewModel, a2, cents: 0, times: 20)
+
+        #expect(viewModel.tunedStrings.isEmpty)
+        #expect(viewModel.allInTune == false)
+        #expect(viewModel.celebrations == 0)
+    }
+
+    /// The default 0.3 smoothing: the check is judged on the value the
+    /// needle shows, so a string tuned up from 30 cents flat earns its check
+    /// only once the needle has settled, not on the first in-tune reading.
+    @Test("Checks are judged on the smoothed value the needle shows")
+    func usesSmoothedCents() {
+        let viewModel = TunerViewModel(source: UnusedAudioSource(), holdReadings: 5)
+        viewModel.handle(reading(a2, cents: -30))
+
+        play(viewModel, a2, cents: 0, times: 5)    // needle: -21, -14.7, -10.3, -7.2, -5.0
+
+        #expect(viewModel.tunedStrings.isEmpty)
+    }
+}
