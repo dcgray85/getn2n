@@ -107,6 +107,8 @@ Each step leaves both the app and its tests green, and is its own commit.
 
 ### 6. Android repo (a starting skeleton, not the full app)
 
+**Naming:** the app is **GetN2n** (its display name on iOS). The iOS bundle ID is `com.dcgray.getn2n`; use the same string as the Android `applicationId`, which becomes permanent once the app is on Google Play. The bridge's Java package, `com.dcgray.tunerkit`, is a library's and doesn't need to match.
+
 **What steps 4 and 5 settled for this step:**
 - **Build command:** for each architecture, run `~/.swiftly/bin/swiftly run swift build --swift-sdk swift-6.4.4-RELEASE_android --triple <arch>-unknown-linux-android28 -c release --product TunerAndroid +6.4.4` in `TunerKit/AndroidBridge`.
   - Set `JAVA_HOME` to JDK 25.
