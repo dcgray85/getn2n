@@ -352,6 +352,40 @@ struct TunedStringsTests {
         #expect(viewModel.allInTune == false)
     }
 
+    @Test("Starting over clears every check and the note, and keeps the tuning")
+    func startOverClears() {
+        let viewModel = makeViewModel()
+        tuneAll(viewModel)
+
+        viewModel.startOver()
+
+        #expect(viewModel.tunedStrings.isEmpty)
+        #expect(viewModel.allInTune == false)
+        #expect(viewModel.state == .listening)
+        #expect(viewModel.tuning == .standard)
+        #expect(viewModel.celebrations == 1)        // clearing isn't a celebration
+    }
+
+    @Test("After starting over, a string needs the full hold again")
+    func startOverResetsRun() {
+        let viewModel = makeViewModel()
+        play(viewModel, a2, cents: 0, times: 4)
+
+        viewModel.startOver()
+        play(viewModel, a2, cents: 0, times: 1)
+
+        #expect(viewModel.tunedStrings.isEmpty)
+    }
+
+    @Test("Before it starts, starting over leaves it idle")
+    func startOverWhileIdle() {
+        let viewModel = makeViewModel()
+
+        viewModel.startOver()
+
+        #expect(viewModel.state == .idle)
+    }
+
     @Test("Chromatic mode never tracks checks")
     func chromaticHasNoChecks() {
         let viewModel = makeViewModel(tuning: nil)

@@ -37,10 +37,7 @@ final class TunerViewModel {
     var tuning: Tuning? {
         didSet {
             guard tuning != oldValue else { return }
-            quietCount = 0
-            tunedStrings = []       // checks were for the old tuning's strings
-            resetRun()
-            if state != .idle, !isFailed { state = .listening }
+            startOver()             // checks and note were for the old tuning's strings
             if let analyzer {
                 // Read the tuning when the task runs, not now: if the picker
                 // changes twice quickly, the analyzer still ends on the latest.
@@ -202,6 +199,16 @@ final class TunerViewModel {
         if allInTune, !wasAllInTune {
             celebrations += 1
         }
+    }
+
+    /// Clears every check and the note on screen, keeping the tuning and the
+    /// microphone. For a fresh start: a new tuning, or coming back to the app
+    /// after a while, when the strings may have drifted. Doesn't celebrate.
+    func startOver() {
+        quietCount = 0
+        tunedStrings = []
+        resetRun()
+        if state != .idle, !isFailed { state = .listening }
     }
 
     private func resetRun() {

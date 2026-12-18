@@ -11,6 +11,11 @@ struct TunerView: View {
     
     @State private var viewModel: TunerViewModel
 
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// The app went to the background since it was last active.
+    @State private var wasInBackground = false
+
     /// The chosen tuning's name, saved so the app opens on it next time.
     @AppStorage("tuningName") private var tuningName = Tuning.standard.name
 
@@ -38,6 +43,20 @@ struct TunerView: View {
         .padding()
         .background { CelebrationGlow(trigger: viewModel.celebrations) }
         .sensoryFeedback(.success, trigger: viewModel.celebrations)
+        // Back from the background, the strings may have drifted: clear the
+        // checks. Only becoming inactive (Control Center, a notification)
+        // keeps them.
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background:
+                wasInBackground = true
+            case .active where wasInBackground:
+                wasInBackground = false
+                viewModel.startOver()
+            default:
+                break
+            }
+        }
         .onChange(of: tuningName, initial: true) {
             viewModel.tuning = tuning
         }
