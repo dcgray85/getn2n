@@ -19,14 +19,14 @@ xcodebuild -project Tuner.xcodeproj -scheme Tuner -destination 'platform=iOS Sim
 
 # One suite, or one test (Target/Suite/testMethod)
 xcodebuild ... test -only-testing:TunerTests/PitchDetectorTests
-xcodebuild ... test -only-testing:TunerTests/TunerViewModelTests/startsIdle
+xcodebuild ... test -only-testing:TunerTests/TunerSessionTests/startsIdle
 ```
 
 The project file is the JSON-format `Tuner.xcodeproj/project.xcproj`. The `Tuner/` and `TunerTests/` folders are synced, so a new `.swift` file in them joins its target automatically. You don't need to edit the project file.
 
 ## Concurrency model (read before editing)
 
-- Build settings set `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and approachable concurrency. **Every type is MainActor unless it says otherwise.** The DSP and audio value types (`Note`, `PitchDetector`, `SlidingWindow`, `Tuning`, `PitchReading`, `AudioStream`) are marked `nonisolated` so they can run off the main thread. Keep that marking on new types of this kind. Use `@concurrent` for work that must run in the background (see `FakeAudioSource.play` and `setAudioSessionActive`).
+- Build settings set `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and approachable concurrency. **Every type is MainActor unless it says otherwise.** The DSP and audio value types (`Note`, `PitchDetector`, `SlidingWindow`, `Tuning`, `PitchReading`, `AudioStream`) and the tuner logic (`TunerSession`) are marked `nonisolated` so they can run off the main thread. Keep that marking on new types of this kind. Use `@concurrent` for work that must run in the background (see `FakeAudioSource.play` and `setAudioSessionActive`).
 - Test suites that touch MainActor types (for example, the view model) are marked `@MainActor`.
 
 ## Architecture: audio → readings → UI
@@ -49,13 +49,13 @@ The pipeline uses `AsyncStream`s, from the microphone to the screen:
 
    The analyzer adds a second, higher level (`startRMS`, judged on the detected pitch's own level, `Detection.level`: its share of the spectrum's energy times the window's level, so other sounds in the window don't count) for starting a new note. Quieter windows only count while they stay within `followCents` of the note already being followed, so the needle keeps moving as a plucked string rings down. The followed note survives `followGrace` missed windows (~1 s), so a brief dropout doesn't end it.
 4. **Note matching**: with a `Tuning`, `Tuning.nearestString(to:)` picks the closest string by **cents** (not Hz) and reports that distance. Pitches more than `maxCents` (300) from every string give no match, and no chromatic fallback: they're a voice or other sound, not a string. Between strings this cap never applies; it only rejects pitches above the top string or below the bottom one. With `tuning == nil` it is chromatic mode (`Note.nearest(to:)`). `Note` is MIDI-number based (A4 = 69 = 440 Hz).
-5. **`TunerViewModel`** (`@Observable`, MainActor) turns readings into a `State`:
+5. **`TunerSession`** (`Core/Engine`, a `nonisolated` value type with no UI or audio, so it can be shared with Android) turns readings into a `State`:
    - `idle`, `listening`, `hearing`, `faded`, or `failed`.
    - Smoothing: exponential blend of cents for the same note.
    - Silence hold: after `silenceWindows` quiet readings, `hearing` becomes `faded`, so the last note stays on screen.
    - `isInTune`: within `inTuneCents`.
    - Per-string checks (`tunedStrings`, by position in the tuning): earned by holding within `inTuneCents` for `holdReadings` readings in a row, lost by staying past `outOfTuneCents` that long (judged on the smoothed cents). `allInTune` when every string has one; `celebrations` goes up once each time that becomes true and drives the view's haptic, glow and chip light-up. Checks clear on a tuning change and aren't saved. Design notes: `docs/plans/all-strings-in-tune.md`.
-   `run()` runs for the lifetime of the view's `.task` and stops the source when cancelled.
+   **`TunerViewModel`** (`@Observable`, MainActor) is a thin wrapper: it holds the session, forwards to it, and owns the audio. `run()` runs for the lifetime of the view's `.task`, feeds the analyzer's readings to the session, and stops the source when cancelled. A tuning change also goes to the running `PitchAnalyzer`.
 
 **App shell**: `TunerApp` builds `AppEnvironment.live()` (microphone). `AppEnvironment.preview()` uses `FakeAudioSource` and skips the permission check. `RootView` switches on microphone permission: `MicPermissionView`, `MicDeniedView`, or `TunerView`. `AppEnvironment` is injected with `.environment(...)`.
 
@@ -66,4 +66,4 @@ The pipeline uses `AsyncStream`s, from the microphone to the screen:
 ## Testing approach
 
 - `TunerTests/TestSignal.swift` builds deterministic synthetic audio: sines, `pluckedString` and `weakFundamental` harmonic presets, seeded noise (`SplitMix64`), and mixes. Use it instead of recorded audio. The generator has its own sanity tests in the same file.
-- View model tests call `handle(_:)` directly with handmade `PitchReading`s and an unused `AudioSource`, so no audio or timing is involved.
+- Session tests (`TunerSessionTests`, `TunedStringsTests`) call `handle(_:)` directly with handmade `PitchReading`s, so no audio or timing is involved. `TunerViewModelTests` only checks that the view model forwards to its session, with an unused `AudioSource`.
