@@ -29,7 +29,13 @@ final class AppEnvironment {
     
     /// The real app: the microphone, which needs permission.
     static func live() -> AppEnvironment {
-        AppEnvironment(audioSource: MicrophoneSource(), needsMicPermission: true)
+        #if DEBUG
+        // Screenshot mode: a scripted fake string, no mic, no permission prompt.
+        if let fake = ScreenshotMode.audioSource() {
+            return AppEnvironment(audioSource: fake, needsMicPermission: false)
+        }
+        #endif
+        return AppEnvironment(audioSource: MicrophoneSource(), needsMicPermission: true)
     }
     
     /// Previews: the fake string, no permission needed.
