@@ -6,6 +6,8 @@
 //
 
 import SwiftUI
+import TunerDSP
+import TunerEngine
 
 struct TunerView: View {
     

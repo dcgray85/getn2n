@@ -6,16 +6,13 @@
 //
 
 import Foundation
-import AVFoundation
+import TunerDSP
+import TunerMicrophone
 
 @Observable
 final class AppEnvironment {
     
-    enum MicPermission {
-        case undetermined
-        case denied
-        case granted
-    }
+    typealias MicPermission = MicrophonePermission
     
     let audioSource: any AudioSource
     private(set) var micPermission: MicPermission
@@ -27,7 +24,7 @@ final class AppEnvironment {
     ) {
         self.audioSource = audioSource
         self.needsMicPermission = needsMicPermission
-        micPermission = needsMicPermission ? Self.systemPermission() : .granted
+        micPermission = needsMicPermission ? MicrophonePermission.current : .granted
     }
     
     /// The real app: the microphone, which needs permission.
@@ -42,21 +39,13 @@ final class AppEnvironment {
     
     /// Shows the system alert (first time only), then records the answer.
     func requestMicPermission() async {
-        _ = await AVAudioApplication.requestRecordPermission()
+        _ = await MicrophonePermission.request()
         refreshMicPermission()
     }
     
     /// Re-reads the current setting, e.g. after the user visits Settings.
     func refreshMicPermission() {
         guard needsMicPermission else { return }
-        micPermission = Self.systemPermission()
-    }
-    
-    private static func systemPermission() -> MicPermission {
-        switch AVAudioApplication.shared.recordPermission {
-        case .denied:   .denied
-        case .granted:  .granted
-        default:        .undetermined
-        }
+        micPermission = MicrophonePermission.current
     }
 }

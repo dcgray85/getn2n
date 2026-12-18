@@ -6,6 +6,8 @@
 //
 
 import Foundation
+import TunerDSP
+import TunerEngine
 
 /// Drives the tuner screen: runs the audio and feeds its readings to a
 /// `TunerSession`, which holds all the tuner's logic. This class only adds

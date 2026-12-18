@@ -8,6 +8,8 @@
 
 import Testing
 @testable import Tuner
+import TunerDSP
+import TunerEngine
 
 /// The view model needs an AudioSource, but these tests never start it.
 private struct UnusedAudioSource: AudioSource {
