@@ -12,6 +12,8 @@ SwiftUI iOS app (iPhone and iPad), Xcode 27, iOS 27 deployment target, Swift 6. 
 
 **Pitch detection and the tuner logic live in the TunerKit package** (`../TunerKit`, its own Git repo, referenced by local path). The app uses its TunerDSP, TunerEngine and TunerMicrophone products. TunerKit has its own `CLAUDE.md`, tests (`swift test` there) and portability rules, because it's also built for Android. Change DSP or session logic there, not here.
 
+**Android:** the Android app will use the same TunerKit code through a Kotlin bridge in `../TunerKit/AndroidBridge`. The plan, its status and the next step are in `docs/plans/tunerkit-and-android.md`.
+
 ```sh
 # Build
 xcodebuild -project Tuner.xcodeproj -scheme Tuner -destination 'platform=iOS Simulator,name=iPhone 17' build

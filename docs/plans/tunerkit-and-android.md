@@ -1,5 +1,30 @@
 # Plan: TunerKit, a shared Swift package for iOS apps and an Android app
 
+## Status (2026-12-17)
+
+| Step | State | Where |
+|---|---|---|
+| 1. Tuner logic out of the view model | Done | Tuner `fcc5328` |
+| 2. Create TunerKit, move code | Done | TunerKit `7bdc997`, `47b6274`; Tuner `3a8af8e` |
+| 3. Portable DSP | Done | TunerKit `2d8195c` |
+| 4. Build for Android | Done, except CI (TunerKit has no GitHub remote yet) | TunerKit `f7f8b75` |
+| 5. Kotlin bridge | Done | TunerKit `5817e19` |
+| 6. Android repo skeleton | **Next** (starting 2026-12-18) | |
+
+Nothing has been pushed: neither repo has a remote. TunerKit is at `~/dev/music/TunerKit`; the app uses it by local path.
+
+**Changed from the plan along the way:**
+- **The bridge is its own package,** `TunerKit/AndroidBridge` (`TunerAndroidBridge`), not a target in TunerKit's own manifest. SwiftPM resolves every dependency a package declares, so keeping swift-java out of TunerKit's manifest means iOS apps never fetch it.
+- **`AndroidTuner` gained `heardString`,** the index of the string being heard, or -1, for the string row. It also has a `stringNames` property for the current tuning.
+- **`stateKind` has no "failed" value;** Android handles microphone errors in Kotlin.
+- **TunerMicrophone builds everywhere,** as an empty module off Apple platforms, so the whole package builds for Android.
+
+**Installed on this Mac for Android work:** see TunerKit's `CLAUDE.md`, "Android":
+- swiftly with the Swift 6.4.4 toolchain;
+- the `swift-6.4.4-RELEASE_android` SDK;
+- NDK r30 at `~/Library/Android/sdk/ndk/30.0.16248370`;
+- JDK 25, already there.
+
 ## Context
 
 You plan to build an Android version with a Kotlin Compose UI and Android-specific microphone code. You want it to reuse this app's Swift code, especially the DSP, and you want to reuse the DSP and microphone code in other iOS apps. Today all of that lives inside the Tuner app target.
@@ -31,7 +56,7 @@ New repo `TunerKit` with `Package.swift` at the root (Swift tools 6.x, platforms
 | **TunerDSP** | `Note`, `Tuning`, `PitchReading`, `PitchDetector` (+ FFT backends), `SlidingWindow`, `PitchTracker` (new, see step 3), `PitchAnalyzer`, `AudioStream`, `AudioSource`, `FakeAudioSource` | All |
 | **TunerEngine** | `TunerSession` (new): the tuner logic from `TunerViewModel` | All |
 | **TunerMicrophone** | `MicrophoneSource`, `MicrophonePermission` (from `AppEnvironment`) | Apple only |
-| **TunerAndroid** | The JNI bridge for Kotlin | Android only |
+| **TunerAndroid** | The JNI bridge for Kotlin. *As built: in the separate `AndroidBridge/` package* | Android (and macOS, for testing) |
 
 **Tests:** `TunerDSPTests` and `TunerEngineTests`, moved from `TunerTests/` along with `TestSignal.swift`.
 
@@ -81,6 +106,28 @@ Each step leaves both the app and its tests green, and is its own commit.
 - **Generate the Java wrappers:** jextract in JNI mode, configured by `swift-java.config` with `"mode": "jni"`.
 
 ### 6. Android repo (a starting skeleton, not the full app)
+
+**What steps 4 and 5 settled for this step:**
+- **Build command:** for each architecture, run `~/.swiftly/bin/swiftly run swift build --swift-sdk swift-6.4.4-RELEASE_android --triple <arch>-unknown-linux-android28 -c release --product TunerAndroid +6.4.4` in `TunerKit/AndroidBridge`.
+  - Set `JAVA_HOME` to JDK 25.
+  - The output goes to `.build/out/Products/Release-android-<arch>/`.
+  - swift-android-examples' `hello-swift-java/hashing-lib/build.gradle` does the same thing in Gradle, so it's a model to follow.
+- **Generated Java:** `.build/plugins/outputs/androidbridge/TunerAndroid/destination/JExtractSwiftPlugin/src/generated/java`, package `com.dcgray.tunerkit`, Java 17.
+- **Java runtime:** SwiftKitCore (`org.swift.swiftkit.core`) isn't on Maven Central. Either publish it with `./gradlew :SwiftKitCore:publishToMavenLocal` from the swift-java checkout, which needs JDK 25, or add its sources to the project.
+- **jniLibs per architecture (16 files):**
+  - `libTunerAndroid.so` and `libSwiftJava.so`;
+  - from the SDK's `swift-resources/usr/lib/swift-<arch>/android/`: swiftCore, FoundationEssentials, swift_RegexParser, swift_Concurrency, swift_StringProcessing, dispatch, swiftObservation, swiftSynchronization, swiftAndroid, BlocksRuntime, swift_Builtin_float and swift_math;
+  - the NDK's `libc++_shared.so`.
+
+  `TunerKit/AndroidBridge/scripts/java-check.sh` holds the exact list, which a run on the emulator proved complete.
+- **Size:** stripped, those libraries are about 19 MB per architecture once installed, and 6.6 MB compressed. Ship arm64 only at first; add x86_64 only if an Intel emulator needs it.
+- **Usage from Kotlin:**
+  - `AndroidTuner.init(48000, "Standard", arena)`, with a `SwiftArena.ofConfined()` that the ViewModel closes in `onCleared()`;
+  - `process(floatArray)` with each 4,800-sample chunk, then read the getters (`getNoteName()`, `getCents()`, `getTunedMask()`, …) to build the UI state;
+  - keep every call on the audio thread.
+- **Release builds:** add R8 keep rules for `com.dcgray.tunerkit.**` (see swift-java's `Android.md`).
+
+**The steps:**
 - **Build the Swift side in Gradle:** a Gradle task runs `swift build` for each Android architecture. It copies `libTunerAndroid.so` and the Swift runtime libraries into `jniLibs`, and adds the generated Java to the source set.
 - **Microphone, in Kotlin:**
   - `AudioRecord` at 48 kHz, mono, `ENCODING_PCM_FLOAT`, using the `UNPROCESSED` audio source if the device has it, otherwise `MIC`;
@@ -91,7 +138,7 @@ Each step leaves both the app and its tests green, and is its own commit.
 
 ## Risks
 - **swift-java is young:** Java/Kotlin interop is still being worked on officially, and there's no Kotlin-specific layer yet. The small bridge in step 5 limits the risk, and handwritten JNI is the fallback.
-- **App size:** each Android architecture ships the Swift runtime. Skipping Foundation keeps it smaller; I'll measure it in step 6.
+- **App size:** each Android architecture ships the Swift runtime. Skipping Foundation keeps it smaller. *Measured in step 5:* about 19 MB installed and 6.6 MB compressed per architecture, stripped. swift-java brings in FoundationEssentials, but not the full Foundation or ICU.
 - **Two FFTs:** they must agree. Step 3's parity tests guard this.
 
 ## Verification
@@ -102,6 +149,10 @@ Each step leaves both the app and its tests green, and is its own commit.
   - parity tests in `TunerDSPTests`: spectra from the two backends agree within a tight tolerance, and detected pitches within 0.1 cent across the synthetic strings;
   - the full DSP suite also passes on the portable backend (`swift test -Xswiftc -DTUNERKIT_PORTABLE_FFT`).
 - **Step 4:** the package builds with the Android Swift SDK. Its tests run on an Android emulator, if the SDK's test runner supports that by then. Otherwise this check waits for step 6's device test.
+  - *Result:* they do. `scripts/android-test.sh --run` runs all of them on the emulator, and they pass.
+- **Step 5 (result):**
+  - the bridge's Swift tests pass;
+  - `AndroidBridge/scripts/java-check.sh` calls it from Java through JNI, on the Mac's JVM and, with `--android`, on the emulator's ART, and passes on both.
 - **Steps 5–6:**
   - an Android device test feeds the bridge a synthetic sine and expects the right note and cents;
   - a manual run on a phone with a guitar shows the note, the cents and the checks.
