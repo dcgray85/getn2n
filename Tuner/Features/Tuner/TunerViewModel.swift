@@ -49,16 +49,37 @@ final class TunerViewModel {
     /// The running analyzer, kept so a tuning change can reach it.
     @ObservationIgnored private var analyzer: PitchAnalyzer?
 
+    /// How long `run()` waits before restarting audio that was cut off.
+    private let restartDelay: Duration
+
     /// - Parameters:
     ///   - source: Where the audio comes from.
     ///   - session: The tuner's logic and its settings.
-    init(source: any AudioSource, session: TunerSession = TunerSession()) {
+    ///   - restartDelay: The pause before restarting audio that was cut off.
+    init(
+        source: any AudioSource,
+        session: TunerSession = TunerSession(),
+        restartDelay: Duration = .milliseconds(300)
+    ) {
         self.source = source
         self.session = session
+        self.restartDelay = restartDelay
     }
 
-    /// Runs until the calling task is cancelled, (eg, the view disappears).
+    /// Runs the audio until the calling task is cancelled (the app goes to
+    /// the background, or the view disappears). If the audio is cut off
+    /// along the way (an interruption ends, the route changes), it starts
+    /// again. If starting fails, it shows why and returns; the view runs it
+    /// again the next time the app comes back.
     func run() async {
+        while await listen(), !Task.isCancelled {
+            // Cut off: give the audio system a moment to settle, then restart.
+            try? await Task.sleep(for: restartDelay)
+        }
+    }
+
+    /// One start-to-stop run of the audio. Returns false if it couldn't start.
+    private func listen() async -> Bool {
         defer {
             source.stop()
         }
@@ -71,8 +92,10 @@ final class TunerViewModel {
             for await reading in analyzer.readings(from: audio) {
                 handle(reading)
             }
+            return true
         } catch {
             session.fail("Couldn't start the microphone: \(error.localizedDescription)")
+            return false
         }
     }
 

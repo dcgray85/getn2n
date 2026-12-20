@@ -62,7 +62,14 @@ struct TunerView: View {
         .onChange(of: tuningName, initial: true) {
             viewModel.tuning = tuning
         }
-        .task { await viewModel.run() }
+        // The microphone runs only while the app isn't in the background:
+        // iOS cuts a recording app's input off there, so coming back starts
+        // it fresh. That also retries a failed start, and keeps it off if
+        // iOS prelaunches the app in the background.
+        .task(id: scenePhase != .background) {
+            guard scenePhase != .background else { return }
+            await viewModel.run()
+        }
     }
 
     /// The middle of the screen: the note and dial. With no note, the dial
