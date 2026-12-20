@@ -156,3 +156,13 @@ struct TunerViewModelTests {
         await run.value
     }
 }
+
+@MainActor
+struct CentsTextTests {
+    @Test func neverShowsMinusZero() {
+        #expect(centsText(-0.3) == "0 cents")
+        #expect(centsText(0.4) == "0 cents")
+        #expect(centsText(11.6) == "+12 cents")
+        #expect(centsText(-18.2) == "-18 cents")
+    }
+}

@@ -334,7 +334,7 @@ struct NoteReadout<Status: View>: View {
             }
             .foregroundStyle(inTune ? Color.inTune : Color.primary)
 
-            Text("\(cents, format: .number.precision(.fractionLength(0)).sign(strategy: .always())) cents")
+            Text(centsText(cents))
                 .font(.title3.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
@@ -371,6 +371,13 @@ extension NoteReadout where Status == EmptyView {
 
 #Preview("Low E, barely moving") {
     TunerView(source: FakeAudioSource(note: Note(midiNumber: 40), driftCents: 3))
+}
+
+/// "+12 cents", "-12 cents", "0 cents": whole cents, signed, and never
+/// "-0" (formatting -0.3 directly would show it).
+func centsText(_ cents: Double) -> String {
+    let whole = Int(cents.rounded())
+    return "\(whole.formatted(.number.sign(strategy: .always(includingZero: false)))) cents"
 }
 
 extension Color {
