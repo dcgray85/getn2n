@@ -9,7 +9,7 @@
 | 3. Portable DSP | Done | TunerKit `2d8195c` |
 | 4. Build for Android | Done, except CI (TunerKit has no GitHub remote yet) | TunerKit `f7f8b75` |
 | 5. Kotlin bridge | Done | TunerKit `5817e19` |
-| 6. Android repo skeleton | Built 2026-12-19; not committed yet | `../Tuner-Android` |
+| 6. Android repo skeleton | Done 2026-12-20: tested with a guitar, committed (`114251a`) | `../Tuner-Android` |
 
 Nothing has been pushed: neither repo has a remote. TunerKit is at `~/dev/music/TunerKit`; the app uses it by local path.
 
