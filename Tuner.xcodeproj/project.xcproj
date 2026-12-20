@@ -12,8 +12,11 @@
   },
   "packages": [
     {
-      "kind": "local",
-      "path": "../TunerKit",
+      "kind": "remote",
+      "repository": "https://github.com/dcgray85/TunerKit",
+      "version": {
+        "branch": "main",
+      },
     },
   ],
   "files": [

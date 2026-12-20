@@ -1,0 +1,15 @@
+{
+  "originHash" : "de870c212d11b831b97d2a80f26613f056db3748891109fa091dd3608fd449ba",
+  "pins" : [
+    {
+      "identity" : "tunerkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/dcgray85/TunerKit",
+      "state" : {
+        "branch" : "main",
+        "revision" : "cd34af671f4ad09cff5239d79f87e8b22be2eedd"
+      }
+    }
+  ],
+  "version" : 3
+}

@@ -10,9 +10,9 @@ This is an app to tune a guitar. It should allow the user to select from several
 
 SwiftUI iOS app (iPhone and iPad), Xcode 27, iOS 27 deployment target, Swift 6. One scheme: `Tuner`. Tests use **Swift Testing** (`import Testing`, `@Test`, `#expect`), not XCTest.
 
-**Pitch detection and the tuner logic live in the TunerKit package** (`../TunerKit`, its own Git repo, referenced by local path). The app uses its TunerDSP, TunerEngine and TunerMicrophone products. TunerKit has its own `CLAUDE.md`, tests (`swift test` there) and portability rules, because it's also built for Android. Change DSP or session logic there, not here.
+**Pitch detection and the tuner logic live in the TunerKit package** (its own repo, [github.com/dcgray85/TunerKit](https://github.com/dcgray85/TunerKit), checked out at `../TunerKit`). The app uses its TunerDSP, TunerEngine and TunerMicrophone products. TunerKit has its own `CLAUDE.md`, tests (`swift test` there) and portability rules, because it's also built for Android. Change DSP or session logic there, not here.
 
-**Android:** the Android app will use the same TunerKit code through a Kotlin bridge in `../TunerKit/AndroidBridge`. The plan, its status and the next step are in `docs/plans/tunerkit-and-android.md`.
+**Android:** the Android app (`../Tuner-Android`) uses the same TunerKit code through a Kotlin bridge in `../TunerKit/AndroidBridge`. The plan, its status and the next step are in `docs/plans/tunerkit-and-android.md`.
 
 ```sh
 # Build
@@ -26,7 +26,13 @@ xcodebuild ... test -only-testing:TunerTests/TunerViewModelTests
 xcodebuild ... test -only-testing:TunerTests/TunerViewModelTests/forwardsReadings
 ```
 
-The project file is the JSON-format `Tuner.xcodeproj/project.xcproj`; its `packages` entry points at `../TunerKit`. The `Tuner/` and `TunerTests/` folders are synced, so a new `.swift` file in them joins its target automatically. You don't need to edit the project file.
+The project file is the JSON-format `Tuner.xcodeproj/project.xcproj`. Its `packages` entry is TunerKit from GitHub, on branch `main`; `Tuner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` pins the exact commit, so commit that file too. Check a hand edit of the project file with `xcrun xcprojformatter --update Tuner.xcodeproj`: it rejects unknown required keys but silently drops unknown optional ones, so compare the result. The `Tuner/` and `TunerTests/` folders are synced, so a new `.swift` file in them joins its target automatically. You don't need to edit the project file.
+
+## Changing TunerKit and the app together
+
+The app builds the TunerKit commit pinned in `Package.resolved`, not your local checkout. So:
+- **To try TunerKit changes in the app before pushing them:** drag the `../TunerKit` folder into Xcode's Project Navigator. A local package with the same name overrides the GitHub one. Remove it before committing the app, since it changes the project file.
+- **After pushing TunerKit:** in Xcode, choose File > Packages > Update to Latest Package Versions (or delete the pin and run `xcodebuild -resolvePackageDependencies`), then commit the updated `Package.resolved`.
 
 ## Concurrency model (read before editing)
 
