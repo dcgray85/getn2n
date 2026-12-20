@@ -11,7 +11,7 @@
 | 5. Kotlin bridge | Done | TunerKit `5817e19` |
 | 6. Android repo skeleton | Done 2026-12-20: tested with a guitar, committed (`114251a`) | `../Tuner-Android` |
 
-TunerKit is public at [github.com/dcgray85/TunerKit](https://github.com/dcgray85/TunerKit), with CI for macOS and Android (2026-12-20). The app uses it from GitHub (branch `main`, pinned in `Package.resolved`); the Android app builds it from the checkout at `../TunerKit`.
+TunerKit is public at [github.com/dcgray85/TunerKit](https://github.com/dcgray85/TunerKit), with CI for macOS and Android (2026-12-20). The app uses it from GitHub (branch `main`, pinned in `Package.resolved`); the Android app checks out the same commit from GitHub (`tunerkit.revision` in its `gradle.properties`). Keep the two pins in step.
 
 **Changed from the plan along the way:**
 - **The bridge is its own package,** `TunerKit/AndroidBridge` (`TunerAndroidBridge`), not a target in TunerKit's own manifest. SwiftPM resolves every dependency a package declares, so keeping swift-java out of TunerKit's manifest means iOS apps never fetch it.
