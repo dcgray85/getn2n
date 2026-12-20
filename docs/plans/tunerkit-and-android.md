@@ -9,7 +9,7 @@
 | 3. Portable DSP | Done | TunerKit `2d8195c` |
 | 4. Build for Android | Done, except CI (TunerKit has no GitHub remote yet) | TunerKit `f7f8b75` |
 | 5. Kotlin bridge | Done | TunerKit `5817e19` |
-| 6. Android repo skeleton | **Next** (starting 2026-12-18) | |
+| 6. Android repo skeleton | Built 2026-12-19; not committed yet | `../Tuner-Android` |
 
 Nothing has been pushed: neither repo has a remote. TunerKit is at `~/dev/music/TunerKit`; the app uses it by local path.
 
@@ -116,12 +116,12 @@ Each step leaves both the app and its tests green, and is its own commit.
   - swift-android-examples' `hello-swift-java/hashing-lib/build.gradle` does the same thing in Gradle, so it's a model to follow.
 - **Generated Java:** `.build/plugins/outputs/androidbridge/TunerAndroid/destination/JExtractSwiftPlugin/src/generated/java`, package `com.dcgray.tunerkit`, Java 17.
 - **Java runtime:** SwiftKitCore (`org.swift.swiftkit.core`) isn't on Maven Central. Either publish it with `./gradlew :SwiftKitCore:publishToMavenLocal` from the swift-java checkout, which needs JDK 25, or add its sources to the project.
-- **jniLibs per architecture (16 files):**
+- **jniLibs per architecture (15 files):**
   - `libTunerAndroid.so` and `libSwiftJava.so`;
   - from the SDK's `swift-resources/usr/lib/swift-<arch>/android/`: swiftCore, FoundationEssentials, swift_RegexParser, swift_Concurrency, swift_StringProcessing, dispatch, swiftObservation, swiftSynchronization, swiftAndroid, BlocksRuntime, swift_Builtin_float and swift_math;
   - the NDK's `libc++_shared.so`.
 
-  `TunerKit/AndroidBridge/scripts/java-check.sh` holds the exact list, which a run on the emulator proved complete.
+  `TunerKit/AndroidBridge/scripts/java-check.sh` holds the exact list, which a run on the emulator proved complete. (Its device folder holds 16 files: these plus the test's `classes.dex`.)
 - **Size:** stripped, those libraries are about 19 MB per architecture once installed, and 6.6 MB compressed. Ship arm64 only at first; add x86_64 only if an Intel emulator needs it.
 - **Usage from Kotlin:**
   - `AndroidTuner.init(48000, "Standard", arena)`, with a `SwiftArena.ofConfined()` that the ViewModel closes in `onCleared()`;
@@ -137,6 +137,24 @@ Each step leaves both the app and its tests green, and is its own commit.
   - a read loop on one background coroutine that calls `process` with 4,800-sample chunks (0.1 s, as on iOS).
 - **Threads:** all calls to the `AndroidTuner` object happen on that one audio thread. Tuning changes and "start over" from the UI are sent to it through a `Channel`. After each chunk, a `ViewModel` publishes a Kotlin `TunerUiState` through a `StateFlow`.
 - **UI:** a bare-bones Compose screen showing the note, cents and checks, to prove the whole path works. The real design, including the dial and the sunburst, comes later.
+
+### Step 6 as built (2026-12-19)
+
+`../Tuner-Android` is a Git repo on `main`, with nothing committed yet. Its `CLAUDE.md` has the details.
+
+- **Gradle:** the task `buildSwiftBridge` runs the Swift build and puts the 15 libraries and the generated Java (plus SwiftKitCore's sources) into the app's sources, through `androidComponents`. It reruns only when the Swift sources change.
+  - SwiftKitCore uses two `jdk.jfr` annotations, which Android lacks; the copy drops them.
+- **Kotlin:**
+  - `Microphone` uses AudioRecord at 48 kHz float, with UNPROCESSED where supported, else VOICE_RECOGNITION rather than MIC, to avoid automatic gain.
+  - `TunerEngine` owns `AndroidTuner` on one dedicated thread.
+  - `TunerViewModel`, then a Compose permission gate and a plain tuner screen.
+- **Microphone lifetime:** it runs only while the app is visible, as on iOS. Coming back from the background clears the checks; a configuration change keeps them.
+- **Checked:**
+  - JVM tests pass, and 5 instrumented tests pass on the emulator through the real Swift libraries: the bridge, plus the engine fed synthetic plucked strings.
+  - The app runs on the emulator: permission screen, tuner, picker (with flats), the saved tuning, and five background cycles with the microphone recording.
+  - A release build with R8 runs, signed locally with the debug key.
+  - The libraries total 20 MB once stripped. The release APK is 22.7 MB.
+- **Not yet checked:** a real guitar on a real phone. The emulator's microphone hears nothing.
 
 ## Risks
 - **swift-java is young:** Java/Kotlin interop is still being worked on officially, and there's no Kotlin-specific layer yet. The small bridge in step 5 limits the risk, and handwritten JNI is the fallback.
