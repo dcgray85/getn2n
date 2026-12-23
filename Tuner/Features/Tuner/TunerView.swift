@@ -29,7 +29,15 @@ struct TunerView: View {
     
     var body: some View {
         VStack(spacing: 24) {
-            TuningPicker(selection: $tuningName)
+            // The picker stays centered: a hidden copy of the help button
+            // balances the real one.
+            HStack {
+                HelpButton().hidden()
+                Spacer(minLength: 0)
+                TuningPicker(selection: $tuningName)
+                Spacer(minLength: 0)
+                HelpButton()
+            }
 
             Spacer(minLength: 0)
             AllInTuneBanner(isShown: viewModel.allInTune)
@@ -144,6 +152,24 @@ struct TuningPicker: View {
         }
         .buttonStyle(.glass)
         .accessibilityLabel("Tuning: \(selection)")
+    }
+}
+
+/// Opens the support page in the browser. A glass circle the same height
+/// as the tuning picker beside it.
+struct HelpButton: View {
+
+    static let supportURL = URL(string: "https://dcgrayllc.com/support/")!
+
+    var body: some View {
+        Link(destination: Self.supportURL) {
+            Image(systemName: "questionmark")
+                .font(.headline)
+                .frame(width: 30, height: 30)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel("Help")
     }
 }
 
