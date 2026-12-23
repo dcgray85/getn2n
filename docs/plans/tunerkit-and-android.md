@@ -15,7 +15,7 @@ TunerKit is public at [github.com/dcgray85/TunerKit](https://github.com/dcgray85
 
 **Changed from the plan along the way:**
 - **The bridge is its own package,** `TunerKit/AndroidBridge` (`TunerAndroidBridge`), not a target in TunerKit's own manifest. SwiftPM resolves every dependency a package declares, so keeping swift-java out of TunerKit's manifest means iOS apps never fetch it.
-- **`AndroidTuner` gained `heardString`,** the index of the string being heard, or -1, for the string row. It also has a `stringNames` property for the current tuning.
+- **`AndroidTuner` gained `heardString`,** the index of the string being heard, or -1, for the string row. (Later replaced by `heardMask`, for 12-string support: strings tuned to the same note can't be told apart.) It also has a `stringNames` property for the current tuning.
 - **`stateKind` has no "failed" value;** Android handles microphone errors in Kotlin.
 - **TunerMicrophone builds everywhere,** as an empty module off Apple platforms, so the whole package builds for Android.
 

@@ -21,7 +21,13 @@ struct TunerView: View {
     /// The chosen tuning's name, saved so the app opens on it next time.
     @AppStorage("tuningName") private var tuningName = Tuning.standard.name
 
-    private var tuning: Tuning { Tuning.named(tuningName) ?? .standard }
+    /// Tuning a 12-string guitar: saved too.
+    @AppStorage("twelveString") private var twelveString = false
+
+    private var tuning: Tuning {
+        Tuning.named(tuningName, twelveString: twelveString)
+            ?? (twelveString ? Tuning.standard.twelveString : .standard)
+    }
     
     init(source: any AudioSource) {
         _viewModel = State(initialValue: TunerViewModel(source: source))
@@ -34,7 +40,7 @@ struct TunerView: View {
             HStack {
                 HelpButton().hidden()
                 Spacer(minLength: 0)
-                TuningPicker(selection: $tuningName)
+                TuningPicker(selection: $tuningName, twelveString: $twelveString)
                 Spacer(minLength: 0)
                 HelpButton()
             }
@@ -67,7 +73,7 @@ struct TunerView: View {
                 break
             }
         }
-        .onChange(of: tuningName, initial: true) {
+        .onChange(of: tuning, initial: true) {
             viewModel.tuning = tuning
         }
         // The microphone runs only while the app isn't in the background:
@@ -128,10 +134,12 @@ struct TunerView: View {
     }
 }
 
-/// A menu of the built-in tunings, showing the current one.
+/// A menu of the built-in tunings, showing the current one, with a
+/// switch for 12-string guitars below them.
 struct TuningPicker: View {
 
     @Binding var selection: String
+    @Binding var twelveString: Bool
 
     var body: some View {
         Menu {
@@ -140,9 +148,19 @@ struct TuningPicker: View {
                     Text(tuning.name).tag(tuning.name)
                 }
             }
+            Section {
+                Toggle("12-String", isOn: $twelveString)
+            }
         } label: {
             HStack(spacing: 6) {
                 Text(selection)
+                if twelveString {
+                    Text("12")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .overlay(Capsule().strokeBorder(lineWidth: 1.5))
+                }
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption.weight(.semibold))
             }
@@ -151,7 +169,7 @@ struct TuningPicker: View {
             .padding(.vertical, 4)
         }
         .buttonStyle(.glass)
-        .accessibilityLabel("Tuning: \(selection)")
+        .accessibilityLabel("Tuning: \(selection)\(twelveString ? ", 12-string" : "")")
     }
 }
 
@@ -176,6 +194,10 @@ struct HelpButton: View {
 /// The tuning's strings, low to high: the one being heard picked out, and a
 /// check on each one that has been held in tune. When they're all done, the
 /// chips light up one after another, low to high.
+///
+/// A 12-string's pairs are stacked, the thinner string on top. Strings
+/// tuned to the same note can't be told apart, so all of them are picked
+/// out when that note is heard.
 struct StringRow: View {
 
     let tuning: Tuning
@@ -198,12 +220,18 @@ struct StringRow: View {
     var body: some View {
         HStack(spacing: 8) {
             // By position: a tuning can repeat a name (DADGAD has three Ds).
-            ForEach(strings.indices, id: \.self) { index in
-                chip(index)
+            ForEach(tuning.courses, id: \.lowerBound) { course in
+                VStack(spacing: 8) {
+                    ForEach(course.reversed(), id: \.self) { index in
+                        chip(index)
+                    }
+                }
             }
         }
         .padding(6)
-        .glassEffect()
+        // Corners that follow the chips' curve: a capsule's round ends
+        // would crowd the corner chips of a 12-string's two rows.
+        .glassEffect(in: .rect(cornerRadius: 26))
         .animation(.easeInOut(duration: 0.2), value: heard)
         .animation(.easeInOut(duration: 0.2), value: inTune)
         .animation(.easeInOut(duration: 0.3), value: tuned)
@@ -393,6 +421,15 @@ extension NoteReadout where Status == EmptyView {
 
 #Preview("Drifting A string") {
     TunerView(source: FakeAudioSource())
+}
+
+#Preview("12-string strings") {
+    StringRow(tuning: Tuning.standard.twelveString,
+              heard: Note(midiNumber: 59),
+              inTune: true,
+              tuned: [0, 1, 2, 8],
+              celebrations: 0)
+        .padding()
 }
 
 #Preview("Low E, barely moving") {

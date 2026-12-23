@@ -16,6 +16,7 @@ import TunerDSP
 ///     -screenshot "40:0,45:0,50:-18"              E and A tuned, D 18 cents flat
 ///     -screenshot "40:0,45:0,50:0,55:0,59:0,64:0" every string tuned
 ///     -tuningName "Drop D"                        start in that tuning
+///     -twelveString YES                           on a 12-string guitar
 ///
 /// Each step is `<MIDI note>:<cents>`, played for 1.5 s; the last one holds.
 /// With `-screenshot`, the app skips the microphone and its permission prompt.

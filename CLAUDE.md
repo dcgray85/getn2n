@@ -51,7 +51,9 @@ The app adds:
 
 ## Tunings
 
-`Tuning` (in TunerKit) is a name plus its strings, low to high. `Tuning.all` is the list the picker shows (six-string only). A tuning's `name` is its id and is what's saved (`@AppStorage("tuningName")` in `TunerView`), so names must stay unique and stable. There is no 12-string support yet. For 12-string, paired octave strings are 1200 cents apart, and `nearestString` matches a reading to whichever member of the pair is closer, so the octave pair needs deliberate handling.
+`Tuning` (in TunerKit) is a name plus its strings, low to high. `Tuning.all` is the list the picker shows (six-string only). A tuning's `name` is its id and is what's saved (`@AppStorage("tuningName")` in `TunerView`), so names must stay unique and stable.
+
+**12-string:** the picker's menu has a 12-String toggle (`@AppStorage("twelveString")`), and `TunerView` uses `Tuning.named(name, twelveString:)`, the tuning's `twelveString` version from TunerKit: the four low strings paired an octave up, the top two in unison. Its `strings` lists all 12, each pair together, thicker string first, and `courses` gives each pair's positions; `StringRow` stacks each pair, thinner string on top. Strings that share a note can't be told apart by ear, so every chip with the heard note lights up, and `TunerSession` checks them one pluck at a time (see TunerKit's `CLAUDE.md`).
 
 ## Testing approach
 
