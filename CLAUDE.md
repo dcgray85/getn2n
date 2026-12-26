@@ -47,7 +47,8 @@ TunerKit does audio → readings → what to show; see its `CLAUDE.md`. In brief
 The app adds:
 - **`TunerViewModel`** (`@Observable`, MainActor) is a thin wrapper. It holds a `TunerSession`, forwards to it, and owns the audio. `run()` feeds the analyzer's readings to the session and stops the source when cancelled. If the stream ends by itself (the audio was cut off: an interruption ended or the route changed), it starts the source again; if a start fails, it shows the error and returns. `TunerView` runs it in `.task(id:)` only while the app isn't in the background, so coming back always restarts the microphone (iOS cuts a recording app's input off in the background) and retries a failed start. A tuning change also goes to the running `PitchAnalyzer` (`setTuning(_:)`), so the microphone isn't restarted. Back from the background, `TunerView` calls `startOver()`.
 - **App shell**: `TunerApp` builds `AppEnvironment.live()` (microphone). `AppEnvironment.preview()` uses `FakeAudioSource` and skips the permission check. `RootView` switches on `MicrophonePermission`: `MicPermissionView`, `MicDeniedView`, or `TunerView`. `AppEnvironment` is injected with `.environment(...)`.
-- **UI**: `TunerView` (tuning picker, readout, string row, celebration), `NeedleView` (the dial), `SunburstBackground` (gradient and wood grain).
+- **Songs** (`Features/Songs`): `SongsButton` opens `SongListView`, a searchable sheet of TunerKit's `Song.all`. `SongSection` does the grouping (current tuning first) and `Song.matches(_:)` the search. Picking a song sets the saved tuning, never the 12-String switch. The song itself is `@State` in `TunerView`: gone on relaunch or when another tuning is picked. `SongLabel` floats below the picker as an overlay, because reserving layout space for it shrinks the dial.
+- **UI**: `TunerView` (songs button, tuning picker, readout, string row, celebration), `NeedleView` (the dial), `SunburstBackground` (gradient and wood grain).
 
 ## Tunings
 
@@ -59,3 +60,4 @@ The app adds:
 
 - The DSP and session tests live in TunerKit.
 - The app's `TunerViewModelTests` only checks that the view model forwards to its session, with an unused `AudioSource`.
+- `SongSectionTests` covers the song list's grouping, search and details. The songs themselves are checked in TunerKit's `SongTests`.

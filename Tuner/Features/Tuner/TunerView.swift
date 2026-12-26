@@ -24,6 +24,12 @@ struct TunerView: View {
     /// Tuning a 12-string guitar: saved too.
     @AppStorage("twelveString") private var twelveString = false
 
+    /// The song picked from the list, until the tuning changes to another.
+    /// Not saved: the next launch keeps its tuning, but not the song.
+    @State private var song: Song?
+
+    @State private var isShowingSongs = false
+
     private var tuning: Tuning {
         Tuning.named(tuningName, twelveString: twelveString)
             ?? (twelveString ? Tuning.standard.twelveString : .standard)
@@ -35,18 +41,32 @@ struct TunerView: View {
     
     var body: some View {
         VStack(spacing: 24) {
-            // The picker stays centered: a hidden copy of the help button
-            // balances the real one.
+            // The buttons are the same size, so the picker stays centered.
             HStack {
-                HelpButton().hidden()
+                SongsButton { isShowingSongs = true }
                 Spacer(minLength: 0)
                 TuningPicker(selection: $tuningName, twelveString: $twelveString)
                 Spacer(minLength: 0)
                 HelpButton()
             }
+            // Hangs below the picker without taking up layout space, which
+            // would shrink the dial (to nothing on a small phone with large text).
+            .overlay(alignment: .bottom) {
+                if let song {
+                    SongLabel(song: song)
+                        .visualEffect { label, geometry in
+                            label.offset(y: geometry.size.height + 4)
+                        }
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: song)
 
             Spacer(minLength: 0)
             AllInTuneBanner(isShown: viewModel.allInTune)
+                // Clear of the song label above it, which matters with large text.
+                // An offset, so the dial doesn't move.
+                .offset(y: song == nil ? 0 : 14)
             readout
             Spacer(minLength: 0)
 
@@ -72,6 +92,16 @@ struct TunerView: View {
             default:
                 break
             }
+        }
+        .sheet(isPresented: $isShowingSongs) {
+            SongListView(currentTuning: tuning.name, selected: song) { picked in
+                song = picked
+                tuningName = picked.tuning.name
+            }
+        }
+        // Another tuning, picked from the menu: no longer tuning for the song.
+        .onChange(of: tuningName) {
+            if song?.tuning.name != tuningName { song = nil }
         }
         .onChange(of: tuning, initial: true) {
             viewModel.tuning = tuning
