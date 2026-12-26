@@ -9,11 +9,11 @@ Get in tune. GetN2n is a guitar tuner: pick a tuning, play a string, and turn th
 - **A dial that shows how far off you are,** in cents, with the note and octave above it. When the string goes quiet, the last reading dims instead of vanishing.
 - **A check on each string** once it has held in tune. Tune them all and GetN2n celebrates.
 - **12-string guitars:** turn on 12-String in the tuning menu, and every tuning gets its 12-string version, with the four low pairs in octaves and the B and E pairs in unison. The string row shows each pair stacked. The tuner can't tell apart strings tuned to the same note, so each pluck held in tune checks off one of them: pluck each string of a unison pair in turn.
-- **Private:** the audio is analyzed on the phone and never recorded, saved or sent anywhere. There are no accounts, analytics or ads. See the [privacy policy](https://dcgray85.github.io/getn2n/privacy.html).
+- **Private:** the audio is analyzed on the phone and never recorded, saved or sent anywhere. There are no accounts, analytics or ads. See the [privacy policy](https://dcgrayllc.com/privacy/).
 
 The pitch detection and tuner logic live in [TunerKit](https://github.com/dcgray85/TunerKit), a Swift package that's also the core of [GetN2n for Android](https://github.com/dcgray85/getn2n-android). This repo is the SwiftUI app around it.
 
-Support and FAQ: [dcgray85.github.io/getn2n](https://dcgray85.github.io/getn2n/)
+Support and FAQ: [dcgrayllc.com/support](https://dcgrayllc.com/support/)
 
 ## Building
 
