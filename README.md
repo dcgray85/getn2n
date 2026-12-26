@@ -5,6 +5,7 @@
 Get in tune. GetN2n is a guitar tuner: pick a tuning, play a string, and turn the peg until the needle sits in the green.
 
 - **Eight tunings:** Standard, Drop D, Half Step Down, Whole Step Down, DADGAD, Open D, Open G and Open E. Each one uses its own sharps or flats. Your choice is remembered.
+- **Tune for a song:** find one of 41 well-known songs by title or artist, and GetN2n switches to its tuning and shows its capo.
 - **A dial that shows how far off you are,** in cents, with the note and octave above it. When the string goes quiet, the last reading dims instead of vanishing.
 - **A check on each string** once it has held in tune. Tune them all and GetN2n celebrates.
 - **12-string guitars:** turn on 12-String in the tuning menu, and every tuning gets its 12-string version, with the four low pairs in octaves and the B and E pairs in unison. The string row shows each pair stacked. The tuner can't tell apart strings tuned to the same note, so each pluck held in tune checks off one of them: pluck each string of a unison pair in turn.

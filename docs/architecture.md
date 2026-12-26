@@ -145,6 +145,7 @@ flowchart LR
 - **[`PitchAnalyzer`](https://github.com/dcgray85/TunerKit/blob/main/Sources/TunerDSP/PitchAnalyzer.swift)** is a thin actor around `PitchTracker`. It keeps the FFT work off the main thread.
 - **[`TunerViewModel`](../Tuner/Features/Tuner/TunerViewModel.swift)** owns the audio and holds the `TunerSession`. `run()` starts the source, feeds readings to the session, and stops the source when cancelled.
 - **[`TunerView`](../Tuner/Features/Tuner/TunerView.swift)** draws the state: the tuning picker, note, dial ([`NeedleView`](../Tuner/Features/Tuner/NeedleView.swift)) and string row. It saves the tuning with `@AppStorage`.
+- **[`SongListView`](../Tuner/Features/Songs/SongListView.swift)** lists TunerKit's songs by tuning, with search. Picking one switches to its tuning.
 - **[`RootView`](../Tuner/App/RootView.swift)** shows the permission screens until the microphone is allowed. **[`AppEnvironment`](../Tuner/App/AppEnvironment.swift)** chooses the real microphone or the fake string.
 
 **Threads.** App types are on the main actor by default. The audio tap runs on the system's audio thread and only copies samples into the stream. `TunerSession` runs on the main actor, which is fine because it does so little.
@@ -213,6 +214,7 @@ Both apps build TunerKit from source at a pinned commit. **Keep the two pins the
 |---|---|
 | Pitch accuracy, sensitivity or noise rejection | `PitchDetector` or `PitchTracker` in TunerKit |
 | The tunings, or how notes are spelled | `Tuning` in TunerKit; both pickers update. Names are saved as ids, so don't rename one |
+| The songs | `Song` in TunerKit |
 | Smoothing, fading, checks or the in-tune range | `TunerSession` in TunerKit. The dials' green bands (±2 cents) are set separately in each app |
 | What Kotlin can see | `AndroidTuner` in TunerKit, then `TunerUiState` and `TunerEngine.publish` |
 | Microphone setup | `MicrophoneSource` in TunerKit (iOS), `Microphone` in the Android app |

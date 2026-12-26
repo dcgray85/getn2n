@@ -32,6 +32,9 @@ Packages/
 Secrets.xcconfig
 .env
 
+# Private planning notes (never commit)
+docs/private/
+
 # Editors
 .vscode/
 .idea/
