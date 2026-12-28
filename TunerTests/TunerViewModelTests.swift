@@ -6,6 +6,7 @@
 //  for SwiftUI. These check that it passes things through.
 //
 
+import AVFAudio
 import Testing
 @testable import Tuner
 import TunerDSP
@@ -44,6 +45,22 @@ private final class TestAudioSource: AudioSource {
     func cutOff() { continuation?.finish() }
 
     enum TestError: Error { case noInput }
+}
+
+/// A cue that lasts until the test ends it.
+private final class TestCue: CheckCue {
+    var makesSound = true
+    private(set) var announced: [String] = []
+    private(set) var isPlaying = false
+
+    func play(announcing text: String) async {
+        announced.append(text)
+        isPlaying = true
+        while isPlaying, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+        isPlaying = false
+    }
+
+    func finish() { isPlaying = false }
 }
 
 /// Lets the main actor run other work until `condition` holds (or 2 s pass).
@@ -94,6 +111,69 @@ struct TunerViewModelTests {
         viewModel.startOver()
 
         #expect(viewModel.state == .listening)
+    }
+
+    // MARK: Sounds
+
+    private func hold(_ note: Note, cents: Double = 0, in viewModel: TunerViewModel) {
+        for _ in 0..<5 { viewModel.handle(PitchReading(frequency: note.frequency, note: note, cents: cents)) }
+    }
+
+    @Test("A check plays the cue, and the microphone is ignored until it ends")
+    func cuePausesTheTuner() async {
+        let cue = TestCue()
+        let viewModel = TunerViewModel(source: UnusedAudioSource(), session: TunerSession(smoothing: 1), cue: cue)
+
+        hold(a2, in: viewModel)
+        await waitUntil { cue.isPlaying }
+        #expect(cue.announced == ["A on the fifth string is now in tune."])
+
+        // The app's own voice, heard as an out-of-tune A: the check stays.
+        hold(a2, cents: 40, in: viewModel)
+        #expect(viewModel.tunedStrings == [1])
+        #expect(viewModel.isInTune)
+
+        cue.finish()
+        await waitUntil { !viewModel.session.isPaused }
+        hold(Note(midiNumber: 40), in: viewModel)
+        await waitUntil { cue.announced.count == 2 }
+        #expect(cue.announced.last == "E on the sixth string is now in tune.")
+        cue.finish()
+    }
+
+    @Test("With no sound to make, the tuner doesn't pause")
+    func silentCue() {
+        let cue = TestCue()
+        cue.makesSound = false
+        let viewModel = TunerViewModel(source: UnusedAudioSource(), cue: cue)
+
+        hold(a2, in: viewModel)
+
+        #expect(viewModel.tunedStrings == [1])
+        #expect(!viewModel.session.isPaused)
+        #expect(cue.announced.isEmpty)
+    }
+
+    @Test("Stopping the audio during a cue doesn't leave the tuner deaf")
+    func stoppingEndsThePause() async {
+        let source = TestAudioSource()
+        let cue = TestCue()
+        let viewModel = TunerViewModel(source: source, cue: cue, restartDelay: .zero)
+        let run = Task { await viewModel.run() }
+        await waitUntil { source.starts == 1 }
+        hold(a2, in: viewModel)
+        #expect(viewModel.session.isPaused)
+
+        run.cancel()
+        await run.value
+
+        #expect(!viewModel.session.isPaused)
+    }
+
+    @Test("The chime is in the app, and as long as the cue waits for it")
+    func chimeLoads() throws {
+        let player = try #require(ChimeCue().player)
+        #expect(abs(player.duration - ChimeCue.chimeLength / .seconds(1)) < 0.01)
     }
 
     // MARK: Running the audio

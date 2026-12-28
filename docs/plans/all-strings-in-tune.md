@@ -36,7 +36,9 @@ readings to `handle(_:)`, as the existing view model tests do.
   - the middle of the sunburst glows briefly;
   - "All strings in tune" appears where "Play a string" usually is.
 - **Reduce Motion.** With it on, the effects fade in instead of moving.
-- **No sound,** since the app is listening through the microphone.
+- **No sound,** since the app is listening through the microphone. *(Changed
+  later: each check now chimes, and the tuner ignores the microphone
+  meanwhile. See "Chime and speech" in `CLAUDE.md`.)*
 - **Only once.** The celebration happens once each time all strings are
   done. If a string goes out and is fixed again, it happens again;
   otherwise it doesn't repeat.
