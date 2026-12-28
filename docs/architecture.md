@@ -54,7 +54,7 @@ Both apps turn off as much of the system's audio processing as they can. Automat
 |---|---|---|
 | Code | [`MicrophoneSource`](https://github.com/dcgray85/TunerKit/blob/main/Sources/TunerMicrophone/MicrophoneSource.swift) (in TunerKit) | [`Microphone`](https://github.com/dcgray85/getn2n-android/blob/main/app/src/main/java/com/dcgray/getn2n/audio/Microphone.kt) (in the app) |
 | API | `AVAudioEngine` input tap | `AudioRecord`, blocking reads |
-| Unprocessed input | Audio session category `.record`, mode `.measurement` | `UNPROCESSED` source if supported, otherwise `VOICE_RECOGNITION` |
+| Unprocessed input | Audio session category `.playAndRecord` (so the app can chime while listening), mode `.measurement` | `UNPROCESSED` source if supported, otherwise `VOICE_RECOGNITION` |
 | Sample rate | Whatever the hardware reports | 48 kHz requested; the record's reported rate is used |
 | Chunk | 4,096 frames requested; the system decides the actual size | 0.1 s (4,800 samples at 48 kHz) |
 | If processing falls behind | The stream keeps the newest 8 chunks and drops older ones | The recording buffer holds at least 0.4 s |

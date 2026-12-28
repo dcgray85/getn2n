@@ -49,20 +49,29 @@ final class TunerViewModel {
     /// The running analyzer, kept so a tuning change can reach it.
     @ObservationIgnored private var analyzer: PitchAnalyzer?
 
+    /// Sounds for a check earned; nil makes none.
+    private let cue: (any CheckCue)?
+
+    /// The cue being played. The session is paused until it ends.
+    @ObservationIgnored private var cueTask: Task<Void, Never>?
+
     /// How long `run()` waits before restarting audio that was cut off.
     private let restartDelay: Duration
 
     /// - Parameters:
     ///   - source: Where the audio comes from.
     ///   - session: The tuner's logic and its settings.
+    ///   - cue: Makes a sound when a string earns its check.
     ///   - restartDelay: The pause before restarting audio that was cut off.
     init(
         source: any AudioSource,
         session: TunerSession = TunerSession(),
+        cue: (any CheckCue)? = nil,
         restartDelay: Duration = .milliseconds(300)
     ) {
         self.source = source
         self.session = session
+        self.cue = cue
         self.restartDelay = restartDelay
     }
 
@@ -82,6 +91,7 @@ final class TunerViewModel {
     private func listen() async -> Bool {
         defer {
             source.stop()
+            endCue()
         }
         do {
             let audio = try await source.start()
@@ -101,7 +111,28 @@ final class TunerViewModel {
 
     /// Updates the state for one reading, or nil for a quiet window.
     func handle(_ reading: PitchReading?) {
+        let checks = session.checksEarned
         session.handle(reading)
+        if session.checksEarned > checks { playCue() }
+    }
+
+    /// Chimes and speaks for the check just earned. The microphone would
+    /// hear that, so the session ignores it until it's over.
+    private func playCue() {
+        guard let cue, cue.makesSound, let text = session.checkAnnouncement else { return }
+        session.isPaused = true
+        cueTask = Task { [weak self] in
+            await cue.play(announcing: text)
+            guard !Task.isCancelled else { return }     // `endCue()` has resumed it
+            self?.session.isPaused = false
+        }
+    }
+
+    /// Stops waiting for the cue: the audio has stopped.
+    private func endCue() {
+        cueTask?.cancel()
+        cueTask = nil
+        session.isPaused = false
     }
 
     /// Clears every check and the note on screen; see `TunerSession.startOver()`.

@@ -24,6 +24,12 @@ struct TunerView: View {
     /// Tuning a 12-string guitar: saved too.
     @AppStorage("twelveString") private var twelveString = false
 
+    /// Chime when a string comes into tune: saved too.
+    @AppStorage("chime") private var isChimeOn = true
+
+    /// Makes the sounds. The view model plays it.
+    @State private var cue: ChimeCue
+
     /// The song picked from the list, until the tuning changes to another.
     /// Not saved: the next launch keeps its tuning, but not the song.
     @State private var song: Song?
@@ -36,7 +42,11 @@ struct TunerView: View {
     }
     
     init(source: any AudioSource) {
-        _viewModel = State(initialValue: TunerViewModel(source: source))
+        // The state's view model and its cue are made once and kept; a later
+        // init's are thrown away, so the view must use the kept pair.
+        let cue = ChimeCue()
+        _cue = State(initialValue: cue)
+        _viewModel = State(initialValue: TunerViewModel(source: source, cue: cue))
     }
     
     var body: some View {
@@ -45,7 +55,7 @@ struct TunerView: View {
             HStack {
                 SongsButton { isShowingSongs = true }
                 Spacer(minLength: 0)
-                TuningPicker(selection: $tuningName, twelveString: $twelveString)
+                TuningPicker(selection: $tuningName, twelveString: $twelveString, isChimeOn: $isChimeOn)
                 Spacer(minLength: 0)
                 HelpButton()
             }
@@ -106,6 +116,9 @@ struct TunerView: View {
         .onChange(of: tuning, initial: true) {
             viewModel.tuning = tuning
         }
+        .onChange(of: isChimeOn, initial: true) {
+            cue.isChimeOn = isChimeOn
+        }
         // The microphone runs only while the app isn't in the background:
         // iOS cuts a recording app's input off there, so coming back starts
         // it fresh. That also retries a failed start, and keeps it off if
@@ -165,11 +178,12 @@ struct TunerView: View {
 }
 
 /// A menu of the built-in tunings, showing the current one, with a
-/// switch for 12-string guitars below them.
+/// switch for 12-string guitars below them, and one for the chime.
 struct TuningPicker: View {
 
     @Binding var selection: String
     @Binding var twelveString: Bool
+    @Binding var isChimeOn: Bool
 
     var body: some View {
         Menu {
@@ -180,6 +194,9 @@ struct TuningPicker: View {
             }
             Section {
                 Toggle("12-String", isOn: $twelveString)
+            }
+            Section {
+                Toggle("Chime When in Tune", isOn: $isChimeOn)
             }
         } label: {
             HStack(spacing: 6) {
